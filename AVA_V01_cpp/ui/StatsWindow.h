@@ -5,6 +5,10 @@
 #include <QPointer>
 #include <QWidget>
 
+class QEvent;
+class QResizeEvent;
+class QShowEvent;
+
 class QLabel;
 class QTreeWidget;
 class QButtonGroup;
@@ -40,6 +44,10 @@ private:
   void wireSignals();
   void rebuildTree();
   void clearTree();
+  void fitTreeColumns();
+  void showEvent(QShowEvent* event) override;
+  void resizeEvent(QResizeEvent* event) override;
+  void changeEvent(QEvent* event) override;
   void updateTeamFilterButtonLabels();
   TeamStatsFilter currentTeamFilter() const;
   bool tagMatchesTeamFilter(const TagSession::GameTag& tag, TeamStatsFilter filter) const;

@@ -80,7 +80,7 @@ void WorkModeChromeTest::taggingAnalyzingTaggingShowsControls() {
 
   window.setMode(WorkWindow::Mode::Analyzing);
   QCOMPARE(side->currentWidget(), static_cast<QWidget*>(stats));
-  QCOMPARE(outer->indexOf(side), 1);
+  QCOMPARE(outer->indexOf(side), 0);
   QVERIFY(!controls->isVisible());
 
   window.setMode(WorkWindow::Mode::Tagging);
@@ -110,8 +110,7 @@ void WorkModeChromeTest::repeatedSwitchesKeepEachModesPanel() {
     window.setMode(mode);
     QCOMPARE(window.mode(), mode);
     QCOMPARE(side->currentWidget(), pageForMode(&window, mode));
-    const int expectedIndex = mode == WorkWindow::Mode::Tagging ? 0 : 1;
-    QCOMPARE(outer->indexOf(side), expectedIndex);
+    QCOMPARE(outer->indexOf(side), 0);
   }
 
   auto* controls = gameControls(&window);
@@ -137,7 +136,7 @@ void WorkModeChromeTest::taggingSidePanelWidthIsCappedAtFiveHundredPixels() {
   QCOMPARE(side->maximumWidth(), WorkWindow::kMaximumTaggingSidePanelWidthPx);
 
   outer->setSizes({900, 700});
-  QVERIFY(QMetaObject::invokeMethod(&window, "enforceTaggingSidePanelWidthCap",
+  QVERIFY(QMetaObject::invokeMethod(&window, "enforceSidePanelWidthLimits",
                                     Qt::DirectConnection));
   QApplication::sendPostedEvents();
   QCOMPARE(outer->sizes().at(0), WorkWindow::kMaximumTaggingSidePanelWidthPx);
@@ -146,7 +145,8 @@ void WorkModeChromeTest::taggingSidePanelWidthIsCappedAtFiveHundredPixels() {
   QVERIFY(outer->sizes().at(1) > outer->sizes().at(0));
 
   window.setMode(WorkWindow::Mode::Analyzing);
-  QCOMPARE(side->maximumWidth(), QWIDGETSIZE_MAX);
+  QCOMPARE(side->maximumWidth(), WorkWindow::kMaximumSidePanelWidthPx);
+  QCOMPARE(outer->indexOf(side), 0);
 
   window.setMode(WorkWindow::Mode::Tagging);
   QCOMPARE(side->maximumWidth(), WorkWindow::kMaximumTaggingSidePanelWidthPx);

@@ -1,6 +1,7 @@
 #include "ExportJobsBar.h"
 
 #include "AppLocale.h"
+#include "ExportProgressBar.h"
 #include "Motion.h"
 #include "QtPtr.h"
 #include "StyleProps.h"
@@ -152,6 +153,18 @@ void ExportJobsBar::applyUiStrings() const {
     }
 }
 
+void ExportJobsBar::showSnapshots(const QVector<ExportJobSnapshot>& snapshots) {
+    clearAllRows();
+    if (snapshots.isEmpty()) {
+        hide();
+        return;
+    }
+    for (const ExportJobSnapshot& snapshot : snapshots) {
+        rowsByJobId_.insert(snapshot.id, createRow(snapshot));
+    }
+    show();
+}
+
 void ExportJobsBar::clearAllRows() {
     rowsByJobId_.clear();
     clearLayoutItems(rowsLayout_);
@@ -220,7 +233,7 @@ ExportJobsBar::JobRowWidgets ExportJobsBar::createRow(const ExportJobSnapshot& s
     rowLayout->addWidget(statusLabel.get(), 1);
     widgets.statusLabel = statusLabel.get();
 
-    auto progressBar = makeQtPtr<QProgressBar>(row.get());
+    auto progressBar = makeQtPtr<ExportProgressBar>(row.get());
     progressBar->setRange(0, 100);
     progressBar->setFixedWidth(140);
     progressBar->setTextVisible(true);
@@ -228,7 +241,7 @@ ExportJobsBar::JobRowWidgets ExportJobsBar::createRow(const ExportJobSnapshot& s
     widgets.progressBar = progressBar.get();
 
     auto openFolderButton = makeQtPtr<QPushButton>(AppLocale::trUi("export.open_folder"), row.get());
-    openFolderButton->setCursor(Qt::PointingHandCursor);
+    Style::usePointingHandCursor(openFolderButton.get());
     openFolderButton->setAutoDefault(false);
     openFolderButton->setDefault(false);
     openFolderButton->setFocusPolicy(Qt::TabFocus);
@@ -248,7 +261,7 @@ ExportJobsBar::JobRowWidgets ExportJobsBar::createRow(const ExportJobSnapshot& s
     widgets.openFolderButton = openFolderButton.get();
 
     auto cancelButton = makeQtPtr<QPushButton>(AppLocale::trUi("export.cancel"), row.get());
-    cancelButton->setCursor(Qt::PointingHandCursor);
+    Style::usePointingHandCursor(cancelButton.get());
     Style::setVariant(cancelButton.get(), "destructive");
     Style::setSize(cancelButton.get(), "sm");
     const int jobId = snapshot.id;
@@ -261,7 +274,7 @@ ExportJobsBar::JobRowWidgets ExportJobsBar::createRow(const ExportJobSnapshot& s
     widgets.cancelButton = cancelButton.get();
 
     auto dismissButton = makeQtPtr<QPushButton>(AppLocale::trUi("export.job_dismiss"), row.get());
-    dismissButton->setCursor(Qt::PointingHandCursor);
+    Style::usePointingHandCursor(dismissButton.get());
     Style::setVariant(dismissButton.get(), "ghost");
     Style::setSize(dismissButton.get(), "sm");
     connect(dismissButton.get(), &QPushButton::clicked, this,

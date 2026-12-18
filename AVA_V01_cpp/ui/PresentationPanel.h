@@ -20,6 +20,7 @@ class QEvent;
 class QLabel;
 class QShowEvent;
 class QPushButton;
+class QResizeEvent;
 class QTableView;
 class QTimer;
 class QToolButton;
@@ -50,11 +51,15 @@ public:
   void setExportEnabled(bool enabled);
 
   void applyUiStrings();
+  /// Width at which the export button, lead/lag labels, and the longest shortcut
+  /// word each fit on one line. The window uses this as the presenting floor.
+  int contentMinimumWidth() const;
 
 protected:
   bool eventFilter(QObject* watched, QEvent* event) override;
   void changeEvent(QEvent* event) override;
   void showEvent(QShowEvent* event) override;
+  void resizeEvent(QResizeEvent* event) override;
 
 signals:
   void selectedTagIndexesChanged(const QVector<int>& tagSessionIndexes);
@@ -107,6 +112,9 @@ private:
   bool selectionBreakdownContains(const QWidget* widget) const;
   bool selectionBreakdownPointerInside() const;
   void updateApplyButtonLabel();
+  void applyContentConstraints();
+  void capPrimaryActionWidths();
+  void updateKeyboardHintGeometry();
   void updateCurrentClipControlsEnabled();
   void updateShowNotesCheckboxVisibility();
   bool selectionHasAnyNotes() const;

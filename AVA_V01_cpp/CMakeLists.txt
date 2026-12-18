@@ -81,6 +81,7 @@ qt_add_executable(AVA
   export/ExportClipBuilder.cpp
   export/ExportJobManager.cpp
   export/ExportJobsBar.cpp
+  export/ExportProgressBar.cpp
   export/ExportOutputPath.cpp
   export/ExportSettingsDialog.cpp
   export/ConcatFileOrderDialog.cpp
@@ -208,6 +209,7 @@ qt_add_executable(AVAExportTests
   tests/MatchSessionFileTests.cpp
   tests/StateMachineTests.cpp
   tests/QuarterChipTests.cpp
+  tests/SidePanelLayoutTests.cpp
   ui/PresentationPanel.cpp
   ui/PresentationInstancesModel.cpp
   ui/PresentationSelectionBreakdown.cpp
@@ -271,6 +273,7 @@ qt_add_executable(AVAExportTests
   export/ExportVideoEncoder.cpp
   export/ClipTrimBar.cpp
   export/ExportJobsBar.cpp
+  export/ExportProgressBar.cpp
   export/ExportSettingsDialog.cpp
   export/VideoConcatenator.cpp
   export/PlaybackVideoPreparer.cpp

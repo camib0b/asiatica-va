@@ -26,8 +26,10 @@ class GameControls final : public QWidget {
   Q_OBJECT
 
 public:
-  /// Minimum width of the control grid (button column content), in device pixels.
-  static constexpr int kMinimumPanelWidthPx = 255;
+  /// Floor for the tagging column. Wide enough that the key grid and the match
+  /// notes placeholder are not cramped, and still narrow enough that a long
+  /// Spanish follow-up row wraps onto a second line.
+  static constexpr int kMinimumPanelWidthPx = 280;
 
   explicit GameControls(QWidget* parent = nullptr);
   ~GameControls() override;
