@@ -1319,13 +1319,18 @@ int runVideoClipSequenceTests(int argc, char** argv);
 int runShootoutStateTests(int argc, char** argv);
 int runExportVideoEncoderTests(int argc, char** argv);
 int runTimelineScrubTests(int argc, char** argv);
+int runTaggingWorkloadBench(int argc, char** argv);
 int runPlaybackSpeedTests(int argc, char** argv);
 int runTelestrationTests(int argc, char** argv);
 int runMatchSessionFileTests(int argc, char** argv);
 int runStateMachineTests(int argc, char** argv);
+int runQuarterChipTests(int argc, char** argv);
 
 int main(int argc, char** argv) {
     QApplication application(argc, argv);
+    if (qEnvironmentVariableIsSet("AVA_TAGGING_BENCH")) {
+        return runTaggingWorkloadBench(argc, argv);
+    }
     const int ffmpegLocatorStatus = runFfmpegLocatorTests(argc, argv);
     if (ffmpegLocatorStatus != 0) {
         return ffmpegLocatorStatus;
@@ -1425,6 +1430,10 @@ int main(int argc, char** argv) {
     const int stateMachineStatus = runStateMachineTests(argc, argv);
     if (stateMachineStatus != 0) {
         return stateMachineStatus;
+    }
+    const int quarterChipStatus = runQuarterChipTests(argc, argv);
+    if (quarterChipStatus != 0) {
+        return quarterChipStatus;
     }
     int status = 0;
     {

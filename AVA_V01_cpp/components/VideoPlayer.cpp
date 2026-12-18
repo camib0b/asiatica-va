@@ -149,6 +149,12 @@ qint64 VideoPlayer::currentPositionMs() const {
     return player_ ? player_->position() : 0;
 }
 
+qint64 VideoPlayer::positionShownForTaggingMs() const {
+    const qint64 playerPositionMs = currentPositionMs();
+    if (!videoTimelineBar_) return playerPositionMs;
+    return videoTimelineBar_->positionShownForTaggingMs(playerPositionMs);
+}
+
 qint64 VideoPlayer::durationMs() const {
     if (!player_) return 0;
     const qint64 duration = player_->duration();
@@ -210,7 +216,7 @@ void VideoPlayer::buildUi() {
     videoControlsBar_ = new VideoControlsBar(this);
     videoTimelineBar_ = new TimelineBar(this);
     videoTimelineBar_->setObjectName(QStringLiteral("VideoTimelineBar"));
-    videoTimelineBar_->setMinimumHeight(44);
+    videoTimelineBar_->setMinimumHeight(32);
     videoTimelineBar_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     videoTimelineBar_->setAttribute(Qt::WA_StyledBackground, true);
     stageLayout->addWidget(videoTimelineBar_, 0);

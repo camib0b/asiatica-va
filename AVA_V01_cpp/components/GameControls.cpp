@@ -1,4 +1,5 @@
 #include "GameControls.h"
+#include "GameControlGrid.h"
 #include "FollowUpCatalog.h"
 #include "../state/EventCatalog.h"
 #include "../state/EventControlsValidation.h"
@@ -15,7 +16,6 @@
 #include <QHBoxLayout>
 #include <QGridLayout>
 #include <QVBoxLayout>
-#include <QSpacerItem>
 #include <QPushButton>
 #include <QWidget>
 #include <QTimer>
@@ -34,102 +34,21 @@
 #include <QColor>
 #include <QSizePolicy>
 #include <QLayout>
-#include <QPainter>
-#include <QPainterPath>
-#include <QPaintEvent>
 #include <QStyle>
 #include <QStyleOptionButton>
 
 #include "../ui/QtPtr.h"
 
 namespace {
-constexpr int kQuarterSegmentHeightPx = 10;
-constexpr int kQuarterSegmentRadiusPx = 2;
-}
-
-class QuarterSegmentBar final : public QWidget {
-  Q_OBJECT
-  Q_PROPERTY(qreal fillProgress READ fillProgress WRITE setFillProgress)
-
- public:
-  explicit QuarterSegmentBar(QWidget* parent = nullptr) : QWidget(parent) {
-    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    setFixedHeight(kQuarterSegmentHeightPx);
-    setFocusPolicy(Qt::NoFocus);
-    fillColor_ = Style::ThemeColors::quarterSegmentEmpty();
-  }
-
-  qreal fillProgress() const { return fillProgress_; }
-
-  void setFillProgress(qreal progress) {
-    const qreal clamped = qBound(0.0, progress, 1.0);
-    if (qAbs(fillProgress_ - clamped) < 0.001) return;
-    fillProgress_ = clamped;
-    update();
-  }
-
-  void setFillColor(const QColor& color) {
-    if (fillColor_ == color) return;
-    fillColor_ = color;
-    update();
-  }
-
-  QSize sizeHint() const override { return QSize(24, kQuarterSegmentHeightPx); }
-  QSize minimumSizeHint() const override { return QSize(8, kQuarterSegmentHeightPx); }
-
- protected:
-  void paintEvent(QPaintEvent*) override {
-    QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    const QRectF bounds = QRectF(rect());
-    QPainterPath clipPath;
-    clipPath.addRoundedRect(bounds, kQuarterSegmentRadiusPx, kQuarterSegmentRadiusPx);
-    painter.setClipPath(clipPath);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(Style::ThemeColors::quarterSegmentEmpty());
-    painter.drawRect(bounds);
-    if (fillProgress_ <= 0.0) return;
-    painter.setBrush(fillColor_);
-    painter.drawRect(QRectF(bounds.left(), bounds.top(), bounds.width() * fillProgress_, bounds.height()));
-  }
-
- private:
-  qreal fillProgress_ = 0.0;
-  QColor fillColor_;
-};
-
-class QuarterTrackLabel final : public QLabel {
-  Q_OBJECT
-  Q_PROPERTY(QColor textColor READ textColor WRITE setTextColor)
-
- public:
-  explicit QuarterTrackLabel(const QString& text, QWidget* parent = nullptr) : QLabel(text, parent) {
-    setFocusPolicy(Qt::NoFocus);
-    textColor_ = Style::ThemeColors::faint();
-    applyColor();
-  }
-
-  QColor textColor() const { return textColor_; }
-
-  void setTextColor(const QColor& color) {
-    if (textColor_ == color) return;
-    textColor_ = color;
-    applyColor();
-  }
-
- private:
-  void applyColor() {
-    setStyleSheet(QStringLiteral("QLabel[role=\"quarterTrackLabel\"] { color: %1; }")
-                      .arg(textColor_.name(QColor::HexRgb)));
-  }
-
-  QColor textColor_;
-};
-
-namespace {
 
 constexpr QLatin1StringView kDefaultTeamSelectedBorderHex("#18181b");
 constexpr int kFlashDurationMs = 150;
+
+QString accessibleDescriptionForQuarterState(const QString& quarterState) {
+  if (quarterState == QLatin1String("current")) return QStringLiteral("Current");
+  if (quarterState == QLatin1String("complete")) return QStringLiteral("Done");
+  return QStringLiteral("Upcoming");
+}
 
 QString normalizeTeamColorHex(const QString& hex) {
   QString hexClean = hex.trimmed();
@@ -155,6 +74,9 @@ Motion::ButtonColors colorsForGameButton(const QPushButton* button, const QPushB
     colors.hoverBorder = hover;
     colors.pressedBackground = pressed;
     colors.pressedBorder = pressed;
+    // zinc-900 on the zinc-950 fill is 1.12:1. zinc-500 clears 3:1 against that
+    // fill, the hover fill, and the white panel behind the key.
+    colors.focusBorder = Style::ThemeColors::quietText();
     return colors;
   }
 
@@ -244,8 +166,8 @@ void configureFollowUpButton(QPushButton* button, const QString& canonicalKey,
   button->setProperty("gameEventKey", canonicalKey);
   button->setProperty("gameEventId", static_cast<int>(eventId));
   auto* layout = new QVBoxLayout(button);
-  layout->setContentsMargins(2, 4, 2, 4);
-  layout->setSpacing(2);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(0);
   auto* titleLabel = new QLabel(displayLabel, button);
   titleLabel->setProperty("gameEventName", canonicalKey);
   titleLabel->setProperty("gameEventId", static_cast<int>(eventId));
@@ -273,37 +195,6 @@ struct FocusNavEntry {
   int row = 0;
   int col = 0;
 };
-
-void addKeyboardRow(QVBoxLayout* column, QWidget* parent, const QList<QPushButton*>& buttons,
-                    int leftOffsetUnits, int maximumLeftOffsetUnits) {
-  if (!column) return;
-  auto* row = new QWidget(parent);
-  row->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-  auto* layout = new QHBoxLayout(row);
-  layout->setContentsMargins(0, 0, 0, 0);
-  layout->setSpacing(4);
-
-  auto* leftSpacer = new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Minimum);
-  layout->addSpacerItem(leftSpacer);
-  layout->setStretch(layout->count() - 1, qMax(0, leftOffsetUnits));
-
-  for (QPushButton* button : buttons) {
-    if (!button) continue;
-    layout->addWidget(button, EventCatalog::kButtonGridUnitsPerKey);
-  }
-
-  const int buttonCount = static_cast<int>(buttons.size());
-  const int missingButtons = qMax(0, EventCatalog::kButtonGridColumnCount - buttonCount);
-  // The widest row offset is the right edge of a full row. Shorter rows and
-  // rows that start further left take the remaining units on the right.
-  const int rightOffsetUnits = qMax(0, maximumLeftOffsetUnits - leftOffsetUnits) +
-                                (EventCatalog::kButtonGridUnitsPerKey * missingButtons);
-  auto* rightSpacer = new QSpacerItem(0, 0, QSizePolicy::Minimum, QSizePolicy::Minimum);
-  layout->addSpacerItem(rightSpacer);
-  layout->setStretch(layout->count() - 1, rightOffsetUnits);
-
-  column->addWidget(row);
-}
 
 void publishFittedText(QLabel* titleLabel, const QString& fullText, const Style::FittedButtonTitle& fitted) {
   if (!titleLabel) return;
@@ -531,7 +422,6 @@ GameControls::GameControls(QWidget* parent)
       teamSide_(TagSession::TeamSide::Unspecified),
       labelOverrides_(),
       quarterPhaseConnection_(),
-      animateNextQuarterChange_(false),
       arrangingFollowUps_(false),
       applyingTitleFit_(false),
       stackedHeightUpdateQueued_(false),
@@ -599,9 +489,7 @@ void GameControls::setTagSession(TagSession* session) {
       });
   quarterPhaseConnection_ =
       connect(tagSession_, &TagSession::quarterPhaseChanged, this, [this]() {
-        const bool animate = animateNextQuarterChange_;
-        animateNextQuarterChange_ = false;
-        updateGameTimeUi(animate);
+        updateGameTimeUi();
       });
   setEventLabelOverrides(tagSession_->eventLabelOverrides());
   syncQuarterFromSession();
@@ -700,7 +588,7 @@ void GameControls::applyUiLanguage() {
       titleLabel->setProperty("fullLabel", fullText);
     }
   }
-  updateGameTimeUi(false);
+  updateGameTimeUi();
   updateBreakToggleLabels();
   relayoutFollowUpButtons();
 }
@@ -813,7 +701,7 @@ GameControls::DisplayedQuarter GameControls::displayedQuarter() const {
 }
 
 void GameControls::syncQuarterFromSession() {
-  updateGameTimeUi(false);
+  updateGameTimeUi();
 }
 
 QString GameControls::currentPeriodName() const {
@@ -829,7 +717,7 @@ QString GameControls::currentPeriodName() const {
   return QString();
 }
 
-void GameControls::updateGameTimeUi(bool animateQuarterChange) {
+void GameControls::updateGameTimeUi() {
   if (!periodAdvanceButton_ || !periodAdvanceTitleLabel_) return;
 
   const DisplayedQuarter quarter = displayedQuarter();
@@ -855,13 +743,11 @@ void GameControls::updateGameTimeUi(bool animateQuarterChange) {
   periodAdvanceTitleLabel_->setProperty("fullLabel", AppLocale::trUi(titleKey));
   const bool advanceEnabled = quarter != DisplayedQuarter::Ended;
   periodAdvanceButton_->setEnabled(advanceEnabled);
-  periodAdvanceButton_->setCursor(advanceEnabled ? Qt::PointingHandCursor : Qt::ArrowCursor);
-  periodAdvanceButton_->setMinimumWidth(0);
   refreshPeriodButtonTitle();
-  updateQuarterTrack(animateQuarterChange);
+  updateQuarterTrack();
 }
 
-void GameControls::updateQuarterTrack(bool animateQuarterChange) {
+void GameControls::updateQuarterTrack() {
   const DisplayedQuarter quarter = displayedQuarter();
   const bool gameEnded = quarter == DisplayedQuarter::Ended;
   int currentQuarterIndex = -1;
@@ -876,52 +762,21 @@ void GameControls::updateQuarterTrack(bool animateQuarterChange) {
       break;
   }
 
-  const int quarterCount = static_cast<int>(quarterSegments_.size());
+  const int quarterCount = static_cast<int>(quarterChips_.size());
   for (int quarterIndex = 0; quarterIndex < quarterCount; ++quarterIndex) {
-    QString quarterState;
+    QString quarterState = QStringLiteral("empty");
     if (gameEnded || (currentQuarterIndex >= 0 && quarterIndex < currentQuarterIndex)) {
       quarterState = QStringLiteral("complete");
     } else if (quarterIndex == currentQuarterIndex) {
       quarterState = QStringLiteral("current");
-    } else {
-      quarterState = QStringLiteral("empty");
     }
 
-    auto* segment = qobject_cast<QuarterSegmentBar*>(quarterSegments_.at(quarterIndex));
-    auto* label = qobject_cast<QuarterTrackLabel*>(quarterTrackLabels_.at(quarterIndex));
-    if (segment) Style::setProp(segment, "quarterState", quarterState);
-    if (label) Style::setProp(label, "quarterState", quarterState);
-
-    const QString previousState = quarterSegmentStates_.at(quarterIndex);
-    const bool becameCurrent = animateQuarterChange
-        && quarterState == QLatin1String("current")
-        && previousState != QLatin1String("current");
-
-    QColor fillColor = Style::ThemeColors::quarterSegmentEmpty();
-    qreal targetProgress = 0.0;
-    if (quarterState == QLatin1String("complete")) {
-      fillColor = Style::ThemeColors::quarterSegmentComplete();
-      targetProgress = 1.0;
-    } else if (quarterState == QLatin1String("current")) {
-      fillColor = Style::ThemeColors::quarterSegmentCurrent();
-      targetProgress = 1.0;
-    }
-    if (segment) segment->setFillColor(fillColor);
-
-    const QColor labelColor = quarterState == QLatin1String("empty")
-        ? Style::ThemeColors::faint()
-        : Style::ThemeColors::foreground();
-    const QEasingCurve curve = Motion::strongOut();
-    if (becameCurrent && segment && label) {
-      Motion::animateProperty(segment, "fillProgress", 0.0, 0, curve);
-      Motion::animateProperty(segment, "fillProgress", targetProgress, Motion::kMilestone, curve);
-      label->setTextColor(labelColor);
-      Motion::pulseOnce(label, "textColor", labelColor, Style::ThemeColors::accent(), Motion::kEnter);
-    } else {
-      if (segment) Motion::animateProperty(segment, "fillProgress", targetProgress, 0, curve);
-      if (label) Motion::animateColor(label, "textColor", labelColor, 0);
-    }
-    quarterSegmentStates_.at(quarterIndex) = quarterState;
+    QLabel* chip = quarterChips_.at(quarterIndex);
+    if (!chip) continue;
+    // State is a QSS property. The chip repaints immediately. There is no
+    // geometry animation, and no color tween to keep in step with reduced motion.
+    Style::setProp(chip, "quarterState", quarterState);
+    chip->setAccessibleDescription(accessibleDescriptionForQuarterState(quarterState));
   }
 
   if (!quarterTrack_) return;
@@ -942,10 +797,8 @@ void GameControls::onPeriodAdvanceButtonClicked() {
   if (quarter == DisplayedQuarter::Ended) return;
   flashButtonBorder(periodAdvanceButton_);
   // The session accepts or refuses. The panel paints only from quarterPhaseChanged.
-  animateNextQuarterChange_ = true;
   if (quarter == DisplayedQuarter::NotStarted) emit gameStartRequested();
   else emit nextQuarterRequested();
-  animateNextQuarterChange_ = false;
 }
 
 void GameControls::setActiveMainButton(QPushButton* button) {
@@ -993,8 +846,8 @@ void GameControls::configureMainGameControlButton(QPushButton* button, const QSt
   button->setProperty("gameEventName", eventName);
   button->setProperty("shortcutHint", shortcutHint);
   auto* layout = new QVBoxLayout(button);
-  layout->setContentsMargins(2, 4, 2, 4);
-  layout->setSpacing(2);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(0);
   auto* titleLabel = new QLabel(eventName, button);
   titleLabel->setProperty("gameEventName", eventName);
   titleLabel->setProperty("gameEventId", button->property("gameEventId"));
@@ -1021,14 +874,14 @@ void GameControls::configurePeriodAdvanceButton(QPushButton* button, const QStri
   if (!button) return;
   button->setText(QString());
   auto* layout = new QHBoxLayout(button);
-  layout->setContentsMargins(4, 4, 4, 4);
-  layout->setSpacing(8);
+  layout->setContentsMargins(0, 0, 0, 0);
+  layout->setSpacing(6);
   periodAdvanceTitleLabel_ = new QLabel(button);
   periodAdvanceTitleLabel_->setTextFormat(Qt::PlainText);
   periodAdvanceTitleLabel_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
   periodAdvanceTitleLabel_->setWordWrap(false);
   periodAdvanceTitleLabel_->setMinimumWidth(0);
-  periodAdvanceTitleLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+  periodAdvanceTitleLabel_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
   Style::setRole(periodAdvanceTitleLabel_, "gameControlTitle");
   periodAdvanceTitleLabel_->setAttribute(Qt::WA_TransparentForMouseEvents, true);
   auto* shortcutLabel = new QLabel(shortcutHint, button);
@@ -1048,97 +901,83 @@ void GameControls::buildUi() {
   mainEventButtonsById_.clear();
   auto* mainLayout = new QVBoxLayout(this);
   mainLayout->setContentsMargins(0, 0, 0, 0);
-  mainLayout->setSpacing(12);
+  mainLayout->setSpacing(8);
 
-  // Game-time row: period-advance button | segmented quarter track
+  // Game-time row: period button beside the display-only quarter chips.
   auto* gameTimeRowWidget = new QWidget(this);
   auto* gameTimeRowLayout = new QHBoxLayout(gameTimeRowWidget);
   gameTimeRowLayout->setContentsMargins(0, 0, 0, 0);
-  gameTimeRowLayout->setSpacing(8);
+  gameTimeRowLayout->setSpacing(6);
 
   periodAdvanceButton_ = new QPushButton(gameTimeRowWidget);
   Style::setVariant(periodAdvanceButton_, "gameControl");
   Style::setSize(periodAdvanceButton_, "sm");
   periodAdvanceButton_->setFocusPolicy(Qt::ClickFocus);
-  periodAdvanceButton_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+  // Minimum: "Start game" / "Iniciar partido" stay whole. The quarter track
+  // takes the leftover width. A Preferred button was shrinking to the shortcut.
+  periodAdvanceButton_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
   periodAdvanceButton_->setMinimumWidth(0);
+  periodAdvanceButton_->setMinimumHeight(36);
   configurePeriodAdvanceButton(periodAdvanceButton_, QStringLiteral("G"));
 
   quarterTrack_ = new QWidget(gameTimeRowWidget);
   Style::setRole(quarterTrack_, "quarterTrack");
-  auto* trackLayout = new QVBoxLayout(quarterTrack_);
-  trackLayout->setContentsMargins(0, 0, 0, 0);
-  trackLayout->setSpacing(4);
-
-  auto* segmentsRow = new QWidget(quarterTrack_);
-  segmentsRow->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-  auto* segmentsLayout = new QHBoxLayout(segmentsRow);
-  segmentsLayout->setContentsMargins(0, 0, 0, 0);
-  segmentsLayout->setSpacing(3);
-
-  auto* labelsRow = new QWidget(quarterTrack_);
-  auto* labelsLayout = new QHBoxLayout(labelsRow);
-  labelsLayout->setContentsMargins(0, 0, 0, 0);
-  labelsLayout->setSpacing(3);
+  quarterTrack_->setFocusPolicy(Qt::NoFocus);
+  quarterTrack_->setCursor(Qt::ArrowCursor);
+  quarterTrack_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+  auto* chipsLayout = new QHBoxLayout(quarterTrack_);
+  chipsLayout->setContentsMargins(0, 0, 0, 0);
+  chipsLayout->setSpacing(GameControlGrid::kKeyGapPx);
 
   const std::array<QString, 4> quarterNames = {
       QStringLiteral("Q1"), QStringLiteral("Q2"), QStringLiteral("Q3"), QStringLiteral("Q4")};
   for (int quarterIndex = 0; quarterIndex < static_cast<int>(quarterNames.size()); ++quarterIndex) {
-    auto* segment = new QuarterSegmentBar(segmentsRow);
-    Style::setRole(segment, "quarterSegment");
-    Style::setProp(segment, "quarterState", QStringLiteral("empty"));
-    quarterSegments_.at(quarterIndex) = segment;
-    segmentsLayout->addWidget(segment, 1);
-
-    auto* label = new QuarterTrackLabel(quarterNames.at(quarterIndex), labelsRow);
-    label->setAlignment(Qt::AlignCenter);
-    Style::setRole(label, "quarterTrackLabel");
-    Style::setProp(label, "quarterState", QStringLiteral("empty"));
-    quarterTrackLabels_.at(quarterIndex) = label;
-    labelsLayout->addWidget(label, 1);
+    const QString& quarterName = quarterNames.at(quarterIndex);
+    auto* chip = new QLabel(quarterName, quarterTrack_);
+    chip->setTextFormat(Qt::PlainText);
+    chip->setAlignment(Qt::AlignCenter);
+    chip->setFocusPolicy(Qt::NoFocus);
+    chip->setTextInteractionFlags(Qt::NoTextInteraction);
+    chip->setCursor(Qt::ArrowCursor);
+    chip->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    chip->setAccessibleName(quarterName);
+    Style::setRole(chip, "quarterSegment");
+    Style::setProp(chip, "quarterState", QStringLiteral("empty"));
+    chip->setAccessibleDescription(accessibleDescriptionForQuarterState(QStringLiteral("empty")));
+    quarterChips_.at(quarterIndex) = chip;
+    chipsLayout->addWidget(chip, 1, Qt::AlignVCenter);
   }
 
-  trackLayout->addWidget(segmentsRow);
-  trackLayout->addWidget(labelsRow);
-
-  gameTimeRowLayout->addWidget(periodAdvanceButton_, 0);
-  gameTimeRowLayout->addWidget(quarterTrack_, 1);
+  gameTimeRowLayout->addWidget(periodAdvanceButton_, 0, Qt::AlignVCenter);
+  gameTimeRowLayout->addWidget(quarterTrack_, 1, Qt::AlignVCenter);
 
   auto* teamRowWidget = new QWidget(this);
   auto* teamRowLayout = new QHBoxLayout(teamRowWidget);
   teamRowLayout->setContentsMargins(0, 0, 0, 0);
-  teamRowLayout->setSpacing(8);
+  teamRowLayout->setSpacing(4);
 
   homeTeamButton_ = new QPushButton(teamRowWidget);
   awayTeamButton_ = new QPushButton(teamRowWidget);
   homeTeamButton_->setText(homeTeamFollowUpLabel_);
   awayTeamButton_->setText(awayTeamFollowUpLabel_);
   for (auto* btn : {homeTeamButton_, awayTeamButton_}) {
-    Style::setSize(btn, "lg");
+    Style::setSize(btn, "sm");
     Style::setVariant(btn, "gameControl");
     btn->setFocusPolicy(Qt::StrongFocus);
     // Ignored width: a long club name must not push the video column aside.
     btn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     btn->setMinimumWidth(0);
-    btn->setMinimumHeight(64);
+    btn->setMinimumHeight(36);
   }
   teamRowLayout->addWidget(homeTeamButton_, 1);
   teamRowLayout->addWidget(awayTeamButton_, 1);
   setTabOrder(homeTeamButton_, awayTeamButton_);
 
-  // QWERTY block. Row offsets come from the catalog so Q sits above the gap before A.
-  auto* mainGridWidget = new QWidget(this);
-  auto* keyboardRowsLayout = new QVBoxLayout(mainGridWidget);
-  keyboardRowsLayout->setContentsMargins(0, 0, 0, 0);
-  keyboardRowsLayout->setSpacing(4);
-
+  // Aligned key grid. Catalog row and column place each key. A short row
+  // leaves the remaining cells empty so every key stays the same width.
+  QList<QList<QPushButton*>> keyboardRows;
   const int keyboardRowCount = EventCatalog::buttonGridRowCount();
-  int maximumLeftOffsetUnits = 0;
-  for (int rowIndex = 0; rowIndex < keyboardRowCount; ++rowIndex) {
-    maximumLeftOffsetUnits = std::max(
-        maximumLeftOffsetUnits, EventCatalog::buttonGridRowAt(rowIndex).leftOffsetUnits);
-  }
-
+  keyboardRows.reserve(keyboardRowCount);
   for (int rowIndex = 0; rowIndex < keyboardRowCount; ++rowIndex) {
     const EventCatalog::ButtonGridRow gridRow = EventCatalog::buttonGridRowAt(rowIndex);
     QList<QPushButton*> rowButtons;
@@ -1146,21 +985,23 @@ void GameControls::buildUi() {
     for (int column = 0; column < gridRow.eventCount; ++column) {
       const EventCatalog::Node& node =
           EventCatalog::buttonGridNodeAt(gridRow.firstEventIndex + column);
-      auto* button = new QPushButton(mainGridWidget);
+      auto* button = new QPushButton(this);
       bindMainEventButton(button, node.id);
       Style::setSize(button, "md");
       Style::setVariant(button, "gameControl");
       // ClickFocus: not in Tab chain; main actions use letter shortcuts and mouse.
       button->setFocusPolicy(Qt::ClickFocus);
-      button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+      // Minimum height: the key fills its row. Fixed would sit in a slightly
+      // taller cell and open a gap that is not the grid spacing.
+      button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
       button->setMinimumWidth(0);
-      button->setMinimumHeight(52);
+      button->setMinimumHeight(44);
       rowButtons.append(button);
       mainEventButtons_.append(button);
     }
-    addKeyboardRow(keyboardRowsLayout, mainGridWidget, rowButtons, gridRow.leftOffsetUnits,
-                   maximumLeftOffsetUnits);
+    keyboardRows.append(rowButtons);
   }
+  auto keyGrid = GameControlGrid::makeAlignedKeyGrid(this, keyboardRows);
   setFocusPolicy(Qt::StrongFocus);
 
   // Follow-up buttons container (initially hidden)
@@ -1170,14 +1011,20 @@ void GameControls::buildUi() {
   followUpContainer_->setMinimumWidth(0);
   followUpLayout_ = new QGridLayout(followUpContainer_);
   followUpLayout_->setContentsMargins(0, 0, 0, 0);
-  followUpLayout_->setSpacing(8);
+  followUpLayout_->setSpacing(4);
   followUpContainer_->installEventFilter(this);
 
   mainLayout->addWidget(gameTimeRowWidget);
   mainLayout->addWidget(teamRowWidget);
-  mainLayout->addWidget(mainGridWidget);
+  mainLayout->addWidget(keyGrid.get());
   mainLayout->addWidget(followUpContainer_);
-  mainLayout->addStretch(1);
+
+  Style::usePointingHandCursor(periodAdvanceButton_);
+  Style::usePointingHandCursor(homeTeamButton_);
+  Style::usePointingHandCursor(awayTeamButton_);
+  for (QPushButton* button : mainEventButtons_) {
+    Style::usePointingHandCursor(button);
+  }
 
   QList<QPushButton*> motionButtons = {periodAdvanceButton_, homeTeamButton_, awayTeamButton_};
   motionButtons.append(mainEventButtons_);
@@ -1414,6 +1261,7 @@ void GameControls::presentFollowUpChoices(const QStringList& actions, FollowUpSt
     button->setFocusPolicy(Qt::ClickFocus);
     button->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     button->setMinimumWidth(0);
+    Style::usePointingHandCursor(button);
 
     connect(button, &QPushButton::clicked, this, [this, button]() { flashButtonBorder(button); });
     connect(button, &QPushButton::clicked, this, &GameControls::onFollowUpButtonClicked);
@@ -1459,6 +1307,20 @@ void GameControls::flashButtonBorder(QPushButton* button) {
     flashBackground = Style::ThemeColors::pressedSurface();
     flashBorder = colors.restBorder;
   }
+  Style::setState(button, "flash", true);
+  QTimer* flashTextTimer =
+      button->findChild<QTimer*>(QStringLiteral("gameControlFlashText"), Qt::FindDirectChildrenOnly);
+  if (!flashTextTimer) {
+    auto timer = makeQtPtr<QTimer>(button);
+    timer->setObjectName(QStringLiteral("gameControlFlashText"));
+    timer->setSingleShot(true);
+    flashTextTimer = timer.get();
+    connect(flashTextTimer, &QTimer::timeout, button, [guard = QPointer<QPushButton>(button)]() {
+      if (!guard) return;
+      Style::setState(guard.data(), "flash", false);
+    });
+  }
+  flashTextTimer->start(kFlashDurationMs + Motion::kHoverIn);
   Motion::flashButtonColors(button, flashBackground, flashBorder, kFlashDurationMs);
 }
 
@@ -1665,10 +1527,30 @@ void GameControls::refreshFollowUpTitles() {
 }
 
 void GameControls::refreshPeriodButtonTitle() {
-  if (!periodAdvanceTitleLabel_ || applyingTitleFit_) return;
-  applyingTitleFit_ = true;
-  applyFittedTitle(periodAdvanceTitleLabel_, 1);
-  applyingTitleFit_ = false;
+  if (!periodAdvanceTitleLabel_ || !periodAdvanceButton_) return;
+  const QString fullText = periodAdvanceTitleLabel_->property("fullLabel").toString();
+  periodAdvanceTitleLabel_->ensurePolished();
+  periodAdvanceTitleLabel_->setText(fullText);
+
+  const QLabel* shortcutLabel = shortcutLabelOnButton(periodAdvanceButton_);
+  const int shortcutWidth = shortcutLabel
+      ? shortcutLabel->fontMetrics().horizontalAdvance(shortcutLabel->text())
+      : 0;
+  const int titleWidth = periodAdvanceTitleLabel_->fontMetrics().horizontalAdvance(fullText);
+  const int spacing = periodAdvanceButton_->layout() ? periodAdvanceButton_->layout()->spacing() : 0;
+  QStyleOptionButton option;
+  option.initFrom(periodAdvanceButton_);
+  const int outerWidth = periodAdvanceButton_->style()->sizeFromContents(
+      QStyle::CT_PushButton,
+      &option,
+      QSize(titleWidth + shortcutWidth + spacing, periodAdvanceButton_->minimumHeight()),
+      periodAdvanceButton_).width();
+  if (periodAdvanceButton_->minimumWidth() != outerWidth) {
+    periodAdvanceButton_->setMinimumWidth(outerWidth);
+  }
+  if (QWidget* row = periodAdvanceButton_->parentWidget()) {
+    if (QLayout* rowLayout = row->layout()) rowLayout->activate();
+  }
 }
 
 int GameControls::columnCountForFollowUps(int availableWidth) const {
@@ -1831,6 +1713,7 @@ void GameControls::buildBreakToggle() {
     button->setMinimumWidth(0);
     button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     Style::setRole(button.get(), "breakUiSegment");
+    Style::usePointingHandCursor(button.get());
     grid->addWidget(button.get(), segment.row, segment.column);
     connect(button.get(), &QPushButton::clicked, this, [this, fixtureId = segment.fixtureId]() {
       applyBreakFixture(fixtureId);
@@ -2038,5 +1921,3 @@ void GameControls::keyPressEvent(QKeyEvent* event) {
   }
   QWidget::keyPressEvent(event);
 }
-
-#include "GameControls.moc"
