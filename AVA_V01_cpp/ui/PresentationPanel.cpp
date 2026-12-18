@@ -42,10 +42,13 @@
 #include <QScreen>
 #include <QScrollBar>
 #include <QSignalBlocker>
+#include <QRegularExpression>
 #include <QStyle>
 #include <QStyledItemDelegate>
+#include <QStyleOptionButton>
 #include <QStyleOptionComboBox>
 #include <QStyleOptionSpinBox>
+#include <QStyleOptionToolButton>
 #include <QStylePainter>
 #include <QTableView>
 #include <QTimer>
@@ -56,6 +59,44 @@
 #include <algorithm>
 
 namespace {
+
+constexpr int kLeadLagColumnSpacingPx = 12;
+constexpr int kFilterRowSpacingPx = 8;
+constexpr int kSelectionRowSpacingPx = 6;
+constexpr int kMaximumInstanceColumnWidthPx = 220;
+
+int singleLineToolButtonWidth(const QToolButton* button) {
+  if (!button) return 0;
+  button->ensurePolished();
+  QStyleOptionToolButton option;
+  option.initFrom(button);
+  option.text = button->text();
+  option.icon = button->icon();
+  option.toolButtonStyle = button->toolButtonStyle();
+  const QSize textSize = button->fontMetrics().size(Qt::TextShowMnemonic, button->text());
+  return button->style()->sizeFromContents(QStyle::CT_ToolButton, &option, textSize, button).width();
+}
+
+int singleLineCheckBoxWidth(const QCheckBox* box) {
+  if (!box) return 0;
+  box->ensurePolished();
+  QStyleOptionButton option;
+  option.initFrom(box);
+  option.text = box->text();
+  const QSize textSize = box->fontMetrics().size(Qt::TextShowMnemonic, box->text());
+  return box->style()->sizeFromContents(QStyle::CT_CheckBox, &option, textSize, box).width();
+}
+
+int widestTokenWidth(const QFontMetrics& metrics, const QString& text) {
+  int widest = 0;
+  const QStringList tokens =
+      text.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+  for (const QString& token : tokens) {
+    widest = qMax(widest, metrics.horizontalAdvance(token));
+  }
+  return widest;
+}
+
 
 constexpr double kLeadLagStepSeconds = 0.5;
 constexpr double kMinLeadLagSeconds = EventDefaults::kMinLeadLagMs / 1000.0;
@@ -718,7 +759,6 @@ class WrappingTextButton final : public QPushButton {
  public:
   explicit WrappingTextButton(const QString& objectName, QWidget* parent) : QPushButton(parent) {
     setObjectName(objectName);
-    setCursor(Qt::PointingHandCursor);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     setMinimumWidth(0);
     label_ = new QLabel(this);
@@ -731,6 +771,19 @@ class WrappingTextButton final : public QPushButton {
   }
 
   QLabel* label() const { return label_; }
+
+  /// Width of the caption on one line, including the label padding read after polish.
+  /// boundingRect is wider than horizontalAdvance when a glyph's side bearing
+  /// sticks out, and word wrap uses that wider measure.
+  int singleLineOuterWidth() const {
+    if (!label_) return 0;
+    label_->ensurePolished();
+    const QMargins inset = labelInset();
+    const QRect bounds = label_->fontMetrics().boundingRect(
+        QRect(0, 0, 10000, 200), Qt::AlignLeft | Qt::AlignTop | Qt::TextSingleLine, label_->text());
+    const int text = qMax(bounds.width(), label_->fontMetrics().horizontalAdvance(label_->text()));
+    return qMax(1, text + inset.left() + inset.right() + 4);
+  }
 
   void setLabelText(const QString& text) {
     label_->setText(text);
@@ -856,27 +909,29 @@ void PresentationPanel::buildUi() {
   // pushed past the panel edge.
   auto* eventFilterRow = new QHBoxLayout();
   eventFilterRow->setContentsMargins(0, 0, 0, 0);
-  eventFilterRow->setSpacing(8);
+  eventFilterRow->setSpacing(kFilterRowSpacingPx);
   eventFilterRow->addWidget(eventFilterLabel_, 0);
-  eventFilterRow->addWidget(eventFilterCombo_, 1);
+  eventFilterRow->addWidget(eventFilterCombo_, 0);
+  eventFilterRow->addStretch(1);
   rootLayout->addLayout(eventFilterRow);
 
   auto* teamFilterRow = new QHBoxLayout();
   teamFilterRow->setContentsMargins(0, 0, 0, 0);
-  teamFilterRow->setSpacing(8);
+  teamFilterRow->setSpacing(kFilterRowSpacingPx);
   teamFilterRow->addWidget(teamFilterLabel_, 0);
-  teamFilterRow->addWidget(teamFilterCombo_, 1);
+  teamFilterRow->addWidget(teamFilterCombo_, 0);
+  teamFilterRow->addStretch(1);
   rootLayout->addLayout(teamFilterRow);
 
   auto* selectionRow = new QHBoxLayout();
   selectionRow->setContentsMargins(0, 0, 0, 0);
-  selectionRow->setSpacing(6);
+  selectionRow->setSpacing(kSelectionRowSpacingPx);
 
   selectAllButton_ = new QToolButton(this);
   selectAllButton_->setObjectName(QStringLiteral("PresentationSelectAllButton"));
   Style::setVariant(selectAllButton_, "ghost");
   Style::setSize(selectAllButton_, "sm");
-  selectAllButton_->setCursor(Qt::PointingHandCursor);
+  Style::usePointingHandCursor(selectAllButton_);
   selectAllButton_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
   connect(selectAllButton_, &QToolButton::clicked, this, &PresentationPanel::onSelectAllClicked);
 
@@ -884,7 +939,7 @@ void PresentationPanel::buildUi() {
   selectNoneButton_->setObjectName(QStringLiteral("PresentationSelectNoneButton"));
   Style::setVariant(selectNoneButton_, "ghost");
   Style::setSize(selectNoneButton_, "sm");
-  selectNoneButton_->setCursor(Qt::PointingHandCursor);
+  Style::usePointingHandCursor(selectNoneButton_);
   selectNoneButton_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
   connect(selectNoneButton_, &QToolButton::clicked, this, &PresentationPanel::onSelectNoneClicked);
 
@@ -926,6 +981,7 @@ void PresentationPanel::buildUi() {
   instancesTable_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
   instancesTable_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
   instancesTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+  instancesTable_->horizontalHeader()->setMaximumSectionSize(kMaximumInstanceColumnWidthPx);
   auto clipDelegate = makeQtPtr<PresentationClipDelegate>(instancesTable_);
   instancesTable_->setItemDelegate(clipDelegate.get());
   auto timeColumnDelegate = makeQtPtr<TabularTimeDelegate>(instancesTable_);
@@ -943,10 +999,12 @@ void PresentationPanel::buildUi() {
   // the clip on screen, so it sits under export, beside the trim bar.
   exportButton_ = new QPushButton(this);
   exportButton_->setObjectName(QStringLiteral("PresentationExportButton"));
-  exportButton_->setCursor(Qt::PointingHandCursor);
+  exportButton_->setMinimumWidth(0);
+  exportButton_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+  Style::usePointingHandCursor(exportButton_);
   Style::setVariant(exportButton_, "primary");
   connect(exportButton_, &QPushButton::clicked, this, &PresentationPanel::exportRequested);
-  rootLayout->addWidget(exportButton_);
+  rootLayout->addWidget(exportButton_, 0, Qt::AlignLeft);
 
   auto* separator = new QFrame(this);
   separator->setFrameShape(QFrame::HLine);
@@ -990,7 +1048,7 @@ void PresentationPanel::buildUi() {
   // width so the fields stay content-sized on the left.
   auto* leadLagGrid = new QGridLayout();
   leadLagGrid->setContentsMargins(0, 0, 0, 0);
-  leadLagGrid->setHorizontalSpacing(12);
+  leadLagGrid->setHorizontalSpacing(kLeadLagColumnSpacingPx);
   leadLagGrid->setVerticalSpacing(4);
   leadLagGrid->addWidget(leadLabel_, 0, 0, Qt::AlignLeft | Qt::AlignBottom);
   leadLagGrid->addWidget(lagLabel_, 0, 1, Qt::AlignLeft | Qt::AlignBottom);
@@ -1004,23 +1062,26 @@ void PresentationPanel::buildUi() {
   auto* applyToAllButton = new WrappingTextButton(QStringLiteral("ApplyToAllButton"), this);
   applyToAllButton_ = applyToAllButton;
   Style::setVariant(applyToAllButton_, "secondary");
+  Style::usePointingHandCursor(applyToAllButton_);
   connect(applyToAllButton_, &QPushButton::clicked, this,
           &PresentationPanel::onApplyLeadLagToAllClicked);
+  // No alignment flag: the size hint width is 0, and AlignLeft would collapse
+  // the button. Expanding plus the single-line maximum grows it only that far.
   rootLayout->addWidget(applyToAllButton_);
 
   showNotesCheckBox_ = new QCheckBox(this);
   showNotesCheckBox_->setObjectName(QStringLiteral("PresentationShowNotesCheck"));
-  showNotesCheckBox_->setCursor(Qt::PointingHandCursor);
+  Style::usePointingHandCursor(showNotesCheckBox_);
   showNotesCheckBox_->setChecked(true);
   connect(showNotesCheckBox_, &QCheckBox::toggled, this, &PresentationPanel::showNotesToggled);
   rootLayout->addWidget(showNotesCheckBox_);
 
   keyboardHintLabel_ = new QLabel(this);
   keyboardHintLabel_->setObjectName(QStringLiteral("PresentationKeyboardHint"));
-  Style::setRole(keyboardHintLabel_, "faint");
+  Style::setRole(keyboardHintLabel_, "muted");
   keyboardHintLabel_->setWordWrap(true);
   keyboardHintLabel_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-  keyboardHintLabel_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
+  keyboardHintLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
   keyboardHintLabel_->setMinimumWidth(0);
   rootLayout->addWidget(keyboardHintLabel_);
 
@@ -1059,6 +1120,79 @@ void PresentationPanel::applyUiStrings() {
   refreshFromSession();
   fitLeadLagSpinBoxToContent(leadSpinBox_);
   fitLeadLagSpinBoxToContent(lagSpinBox_);
+  applyContentConstraints();
+}
+
+int PresentationPanel::contentMinimumWidth() const {
+  int width = 0;
+  width = qMax(width, Style::pushButtonMinimumWidth(exportButton_));
+
+  if (leadLabel_ && lagLabel_ && leadSpinBox_ && lagSpinBox_) {
+    const int leadColumn = qMax(leadLabel_->sizeHint().width(), leadSpinBox_->minimumWidth());
+    const int lagColumn = qMax(lagLabel_->sizeHint().width(), lagSpinBox_->minimumWidth());
+    width = qMax(width, leadColumn + lagColumn + kLeadLagColumnSpacingPx);
+  }
+  if (selectAllButton_ && selectNoneButton_) {
+    width = qMax(width, singleLineToolButtonWidth(selectAllButton_) +
+                            singleLineToolButtonWidth(selectNoneButton_) + kSelectionRowSpacingPx);
+  }
+  if (eventFilterLabel_ && eventFilterCombo_) {
+    width = qMax(width, eventFilterLabel_->sizeHint().width() + eventFilterCombo_->minimumWidth() +
+                            kFilterRowSpacingPx);
+  }
+  if (teamFilterLabel_ && teamFilterCombo_) {
+    width = qMax(width, teamFilterLabel_->sizeHint().width() + teamFilterCombo_->minimumWidth() +
+                            kFilterRowSpacingPx);
+  }
+  width = qMax(width, singleLineCheckBoxWidth(showNotesCheckBox_));
+  if (keyboardHintLabel_) {
+    keyboardHintLabel_->ensurePolished();
+    const QMargins inset = keyboardHintLabel_->contentsMargins();
+    width = qMax(width, widestTokenWidth(keyboardHintLabel_->fontMetrics(), keyboardHintLabel_->text()) +
+                            inset.left() + inset.right());
+  }
+  if (titleLabel_) width = qMax(width, titleLabel_->sizeHint().width());
+  if (currentClipTitleLabel_) width = qMax(width, currentClipTitleLabel_->sizeHint().width());
+  return width;
+}
+
+void PresentationPanel::capPrimaryActionWidths() {
+  const int exportWidth = Style::pushButtonMinimumWidth(exportButton_);
+  if (exportButton_ && exportWidth > 0) {
+    exportButton_->setMaximumWidth(exportWidth);
+  }
+  if (auto* wrappingButton = dynamic_cast<WrappingTextButton*>(applyToAllButton_)) {
+    applyToAllButton_->setMaximumWidth(wrappingButton->singleLineOuterWidth());
+  }
+}
+
+void PresentationPanel::updateKeyboardHintGeometry() {
+  if (!keyboardHintLabel_ || width() <= 1) return;
+  const int available = qMax(1, contentsRect().width());
+  if (keyboardHintLabel_->maximumWidth() != available) {
+    keyboardHintLabel_->setMaximumWidth(available);
+  }
+  keyboardHintLabel_->ensurePolished();
+  const QMargins inset = keyboardHintLabel_->contentsMargins();
+  const int textWidth = qMax(1, available - inset.left() - inset.right());
+  const int flags = static_cast<int>(keyboardHintLabel_->alignment()) | Qt::TextWordWrap;
+  const QRect bounds = keyboardHintLabel_->fontMetrics().boundingRect(
+      QRect(0, 0, textWidth, 10000), flags, keyboardHintLabel_->text());
+  const int needed = qMax(keyboardHintLabel_->fontMetrics().height(), bounds.height()) + inset.top() +
+                     inset.bottom();
+  if (keyboardHintLabel_->minimumHeight() != needed) {
+    keyboardHintLabel_->setMinimumHeight(needed);
+  }
+}
+
+void PresentationPanel::applyContentConstraints() {
+  capPrimaryActionWidths();
+  updateKeyboardHintGeometry();
+}
+
+void PresentationPanel::resizeEvent(QResizeEvent* event) {
+  QWidget::resizeEvent(event);
+  updateKeyboardHintGeometry();
 }
 
 void PresentationPanel::changeEvent(QEvent* event) {
@@ -1070,6 +1204,7 @@ void PresentationPanel::changeEvent(QEvent* event) {
   case QEvent::LanguageChange:
     fitLeadLagSpinBoxToContent(leadSpinBox_);
     fitLeadLagSpinBoxToContent(lagSpinBox_);
+    applyContentConstraints();
     break;
   default:
     break;
@@ -1125,6 +1260,7 @@ void PresentationPanel::refreshFromSession() {
 
 void PresentationPanel::showEvent(QShowEvent* event) {
   QWidget::showEvent(event);
+  updateKeyboardHintGeometry();
   if (sessionRefreshDeferred_) applySessionRefresh();
 }
 
@@ -1468,6 +1604,7 @@ void PresentationPanel::updateApplyButtonLabel() {
     wrappingButton->setLabelText(label);
   }
   applyToAllButton_->setToolTip(AppLocale::trUi(tooltipKey));
+  capPrimaryActionWidths();
 }
 
 PresentationSelectionBreakdown::Result PresentationPanel::currentSelectionBreakdown() const {
@@ -1680,7 +1817,6 @@ void PresentationPanel::updateShowNotesCheckboxVisibility() {
 
 void PresentationPanel::setExportEnabled(bool enabled) {
   exportButton_->setEnabled(enabled);
-  exportButton_->setCursor(enabled ? Qt::PointingHandCursor : Qt::ArrowCursor);
 }
 
 void PresentationPanel::updateCurrentClipControlsEnabled() {

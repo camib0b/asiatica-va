@@ -74,8 +74,14 @@ public:
   /// An out-of-range value is refused.
   static bool isAllowedModeTransition(Mode from, Mode to);
 
-  /// Tagging column on the left: video keeps any width above this cap.
-  static constexpr int kMaximumTaggingSidePanelWidthPx = 500;
+  /// Video column floor. The player and the transport under it stay usable
+  /// when the side panel is dragged as wide as it will go.
+  static constexpr int kMinimumVideoColumnWidthPx = 420;
+  /// Shared ceiling for the side column in every mode. Past this, buttons,
+  /// filters, and the stats table stretch into empty space.
+  static constexpr int kMaximumSidePanelWidthPx = 500;
+  /// Kept so existing tagging-width checks read the same ceiling.
+  static constexpr int kMaximumTaggingSidePanelWidthPx = kMaximumSidePanelWidthPx;
 
   /// Padding around the work surface. The XML drop ring stays inside this band
   /// on the top and sides, on the app background.
@@ -143,7 +149,10 @@ private slots:
   void onPresentationExportRequested();
   void onPresentationExportClipRequested(int tagSessionIndex);
   void startPresentationExportForClips(const QVector<PresentationQueue::Clip>& clipsToExport);
-  void enforceTaggingSidePanelWidthCap();
+  /// QSplitter::setSizes ignores child minimums and maximums, so the side
+  /// column and the video column are clamped again after a drag, a window
+  /// resize, or a programmatic setSizes.
+  void enforceSidePanelWidthLimits();
 
 protected:
   bool eventFilter(QObject* watched, QEvent* event) override;
@@ -266,7 +275,10 @@ private:
   void placeNotesColumnForMode(bool isTagging, bool isAnalyzing);
   void showModeSidePage(bool isTagging, bool isAnalyzing, bool isPresenting);
   void applyModeSizePolicies(bool isTagging, bool isAnalyzing, bool isPresenting);
-  void placeSidePanelForMode(bool isTagging);
+  void placeSidePanelOnTheLeft();
+  void applyVideoColumnFloor();
+  int sidePanelFloorForCurrentMode() const;
+  void syncSidePanelWidthLimits();
   void updateTagToastForMode(bool isTagging);
   void setModeToggleButtonsChecked();
   /// Video close or load while Presenting. Moves to Tagging through transitionMode,

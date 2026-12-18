@@ -755,7 +755,7 @@ void UiPolicyTest::slowStepMessagesStayOnOneLine() {
     QCOMPARE(ExportJobManager::statusTextForActivity(ClipExporter::Activity::Preparing, 0, 3),
              QStringLiteral("Preparando la exportación… revisando el video antes de cortar los clips."));
     QCOMPARE(ExportJobManager::statusTextForActivity(ClipExporter::Activity::ExportingClip, 2, 8),
-             QStringLiteral("Exportando el clip 2 de 8… cada clip se corta del partido, así que tarda."));
+             QStringLiteral("Exportando el clip 2 de 8…"));
     QCOMPARE(ExportJobManager::statusTextForActivity(ClipExporter::Activity::JoiningClips, 8, 8),
              QStringLiteral("Uniendo los clips en un solo video… puede tardar un momento."));
     QCOMPARE(ExportJobManager::statusTextForActivity(ClipExporter::Activity::Finishing, 8, 8),
@@ -779,7 +779,7 @@ void UiPolicyTest::slowStepMessagesStayOnOneLine() {
     QCOMPARE(ExportJobManager::statusTextForActivity(ClipExporter::Activity::Preparing, 0, 3),
              QStringLiteral("Preparing the export… checking the video before cutting the clips."));
     QCOMPARE(ExportJobManager::statusTextForActivity(ClipExporter::Activity::ExportingClip, 2, 8),
-             QStringLiteral("Exporting clip 2 of 8… cutting each clip from the match takes a while."));
+             QStringLiteral("Exporting clip 2 of 8…"));
     QCOMPARE(ExportJobManager::statusTextForActivity(ClipExporter::Activity::JoiningClips, 8, 8),
              QStringLiteral("Joining the clips into one video… this can take a moment."));
     QCOMPARE(ExportJobManager::statusTextForActivity(ClipExporter::Activity::Finishing, 8, 8),

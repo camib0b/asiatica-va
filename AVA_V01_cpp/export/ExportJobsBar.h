@@ -4,6 +4,7 @@
 
 #include <QHash>
 #include <QPointer>
+#include <QVector>
 #include <QWidget>
 
 class QLabel;
@@ -20,6 +21,8 @@ public:
     explicit ExportJobsBar(ExportJobManager* manager, QWidget* parent = nullptr);
 
     void applyUiStrings() const;
+    /// Draws these rows without starting FFmpeg. Widget tests and layout shots use it.
+    void showSnapshots(const QVector<ExportJobSnapshot>& snapshots);
 
 private:
     enum class RowPhase {

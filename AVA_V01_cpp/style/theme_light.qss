@@ -1251,11 +1251,13 @@ QWidget#ExportJobsBar QPushButton[size="sm"]:focus {
   padding: 3px 11px;
 }
 
+/* ExportProgressBar paints the percent itself: light on the dark fill, dark
+   on the light track. A single QSS color cannot do that split. */
 QWidget#ExportJobsBar QProgressBar {
-  min-height: 14px;
-  max-height: 14px;
+  min-height: 18px;
+  max-height: 18px;
   font-size: 11px;
-  color: #09090b;
+  font-weight: 600;
 }
 
 /* =========================
@@ -1717,6 +1719,14 @@ QProgressBar {
 QProgressBar::chunk {
   border-radius: 4px;
   background: #18181b;
+}
+
+/* Restated after the shared font-size: 0 rule so the export percent stays 11px. */
+QWidget#ExportJobsBar QProgressBar {
+  min-height: 18px;
+  max-height: 18px;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 QProgressDialog[role="blocking"] {

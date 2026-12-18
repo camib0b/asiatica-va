@@ -13,6 +13,12 @@
 #include <QHeaderView>
 #include <QButtonGroup>
 #include <QToolButton>
+#include <QEvent>
+#include <QResizeEvent>
+#include <QShowEvent>
+#include <QStyle>
+#include <QStyleOptionHeader>
+#include <QStyleOptionViewItem>
 #include <algorithm>
 
 namespace {
@@ -118,7 +124,7 @@ void StatsWindow::buildUi() {
     teamFilterBothBtn_ = new QToolButton(teamFilterRow_);
     for (QToolButton* button : {teamFilterHomeBtn_, teamFilterAwayBtn_, teamFilterBothBtn_}) {
         button->setCheckable(true);
-        button->setCursor(Qt::PointingHandCursor);
+        Style::usePointingHandCursor(button);
         Style::setVariant(button, "ghost");
         Style::setSize(button, "sm");
     }
@@ -140,16 +146,18 @@ void StatsWindow::buildUi() {
     tree_->setRootIsDecorated(true);
     Style::configureWorkDataView(tree_);
     tree_->header()->setStretchLastSection(false);
-    tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    tree_->header()->setSectionResizeMode(0, QHeaderView::Interactive);
     tree_->header()->setSectionResizeMode(1, QHeaderView::Fixed);
-    tree_->header()->resizeSection(1, 100);
+    tree_->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Expanding);
 
     headerLabel_->setText(AppLocale::trUi("stats.header"));
     layout->addWidget(headerLabel_);
     layout->addWidget(teamFilterRow_);
     layout->addWidget(tree_, /*stretch=*/1);
+    layout->setAlignment(tree_, Qt::AlignLeft | Qt::AlignTop);
 
     updateTeamFilterButtonLabels();
+    fitTreeColumns();
 }
 
 void StatsWindow::wireSignals() {
@@ -204,10 +212,119 @@ void StatsWindow::clearTree() {
     tree_->clear();
 }
 
+void StatsWindow::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    fitTreeColumns();
+}
+
+void StatsWindow::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    fitTreeColumns();
+}
+
+void StatsWindow::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    if (!event) return;
+    if (event->type() == QEvent::StyleChange || event->type() == QEvent::FontChange ||
+        event->type() == QEvent::LanguageChange) {
+        fitTreeColumns();
+    }
+}
+
+void StatsWindow::fitTreeColumns() {
+    if (!tree_ || !tree_->header()) return;
+    QHeaderView* header = tree_->header();
+    header->ensurePolished();
+    tree_->ensurePolished();
+
+    const QString countHeader = AppLocale::trUi("stats.col_count");
+    QStyleOptionHeader countOption;
+    countOption.initFrom(header);
+    countOption.section = 1;
+    countOption.text = countHeader;
+    countOption.textAlignment = Qt::AlignCenter;
+    const QSize countHeaderSize = header->fontMetrics().size(Qt::TextSingleLine, countHeader);
+    int countWidth = header->style()
+                         ->sizeFromContents(QStyle::CT_HeaderSection, &countOption, countHeaderSize, header)
+                         .width();
+
+    const QString countSample = QStringLiteral("1,284 (100%)");
+    QStyleOptionViewItem itemOption;
+    itemOption.initFrom(tree_);
+    itemOption.text = countSample;
+    itemOption.features = QStyleOptionViewItem::HasDisplay;
+    const QSize sampleSize = tree_->fontMetrics().size(Qt::TextSingleLine, countSample);
+    countWidth = qMax(countWidth, tree_->style()
+                                      ->sizeFromContents(QStyle::CT_ItemViewItem, &itemOption, sampleSize, tree_)
+                                      .width());
+
+    const QString eventHeader = AppLocale::trUi("stats.col_event");
+    QStyleOptionHeader eventOption;
+    eventOption.initFrom(header);
+    eventOption.section = 0;
+    eventOption.text = eventHeader;
+    eventOption.textAlignment = Qt::AlignLeft | Qt::AlignVCenter;
+    const QSize eventHeaderSize = header->fontMetrics().size(Qt::TextSingleLine, eventHeader);
+    int eventWidth = header->style()
+                         ->sizeFromContents(QStyle::CT_HeaderSection, &eventOption, eventHeaderSize, header)
+                         .width();
+    const int indent = tree_->style()->pixelMetric(QStyle::PM_TreeViewIndentation, nullptr, tree_);
+    auto itemWidth = [this](const QString& text, int extraIndent) {
+        QStyleOptionViewItem option;
+        option.initFrom(tree_);
+        option.text = text;
+        option.features = QStyleOptionViewItem::HasDisplay;
+        const QSize textSize = tree_->fontMetrics().size(Qt::TextSingleLine, text);
+        return tree_->style()->sizeFromContents(QStyle::CT_ItemViewItem, &option, textSize, tree_).width() +
+               extraIndent;
+    };
+    for (int index = 0; index < tree_->topLevelItemCount(); ++index) {
+        QTreeWidgetItem* item = tree_->topLevelItem(index);
+        if (!item) continue;
+        eventWidth = qMax(eventWidth, itemWidth(item->text(0), indent));
+        for (int childIndex = 0; childIndex < item->childCount(); ++childIndex) {
+            QTreeWidgetItem* child = item->child(childIndex);
+            if (!child) continue;
+            eventWidth = qMax(eventWidth, itemWidth(child->text(0), indent * 2));
+        }
+    }
+
+    constexpr int kMaximumEventColumnWidthPx = 280;
+    eventWidth = qBound(header->minimumSectionSize(), eventWidth, kMaximumEventColumnWidthPx);
+
+    const int frame = tree_->frameWidth() * 2;
+    const int scrollBar = tree_->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, tree_);
+    tree_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    int available = contentsRect().width();
+    if (layout()) {
+        const QMargins margins = layout()->contentsMargins();
+        available -= margins.left() + margins.right();
+    }
+    int treeWidth = eventWidth + countWidth + frame + scrollBar;
+    if (available > 0 && treeWidth > available) {
+        treeWidth = available;
+        eventWidth = qMax(header->minimumSectionSize(), available - countWidth - frame - scrollBar);
+    }
+
+    header->setStretchLastSection(false);
+    header->setSectionResizeMode(0, QHeaderView::Interactive);
+    header->setSectionResizeMode(1, QHeaderView::Fixed);
+    if (header->sectionSize(1) != countWidth) header->resizeSection(1, countWidth);
+    if (header->sectionSize(0) != eventWidth) header->resizeSection(0, eventWidth);
+    if (tree_->maximumWidth() != treeWidth) tree_->setMaximumWidth(qMax(treeWidth, countWidth + frame));
+    tree_->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Expanding);
+    if (auto* box = qobject_cast<QVBoxLayout*>(layout())) {
+        box->setAlignment(tree_, Qt::AlignLeft | Qt::AlignTop);
+    }
+}
+
 void StatsWindow::rebuildTree() {
     if (!tree_) return;
     clearTree();
-    if (!tagSession_) return;
+    if (!tagSession_) {
+        fitTreeColumns();
+        return;
+    }
 
     const TeamStatsFilter filter = currentTeamFilter();
     QHash<TagEvent::MainEventKey, int> mainCounts;
@@ -263,4 +380,5 @@ void StatsWindow::rebuildTree() {
 
         mainItem->setExpanded(true);
     }
+    fitTreeColumns();
 }

@@ -65,6 +65,7 @@
 #include <QTableView>
 #include <QItemSelectionModel>
 #include <QResizeEvent>
+#include <QSignalBlocker>
 #include <QAction>
 #include <QKeySequence>
 
@@ -183,6 +184,7 @@ WorkWindow::WorkWindow(QWidget* parent)
     wireSignals();
     applyModeChrome();
     applyUiStrings();
+    syncSidePanelWidthLimits();
     installXmlDragWatch();
     applyVideoCommandAvailability();
 }
@@ -420,6 +422,7 @@ void WorkWindow::onApplicationLanguageChanged() {
     if (statsOverlay_) statsOverlay_->applyUiStrings();
     if (videoPlayer_ && videoPlayer_->controlsBar()) videoPlayer_->controlsBar()->applyUiStrings();
     if (presentationPanel_) presentationPanel_->applyUiStrings();
+    syncSidePanelWidthLimits();
     presentationPlaybackController_->updatePresentationStage();
     tagsTableController_->syncFilterMenu();
     tagsTableController_->refreshTagsTableRows();
@@ -645,10 +648,9 @@ void WorkWindow::applyModeChrome() {
     updatePresentationChromeVisibility(isPresenting);
     placeNotesColumnForMode(isTagging, isAnalyzing);
     if (tagsHeaderRow_) tagsHeaderRow_->setVisible(isAnalyzing);
-    if (workOuterSplitter_) workOuterSplitter_->setChildrenCollapsible(isPresenting);
     showModeSidePage(isTagging, isAnalyzing, isPresenting);
     applyModeSizePolicies(isTagging, isAnalyzing, isPresenting);
-    placeSidePanelForMode(isTagging);
+    placeSidePanelOnTheLeft();
     applySidePanelCompressedWidth();
     updateTagToastForMode(isTagging);
     if (videoPlayer_) videoPlayer_->setPresentationDrawingsActive(isPresenting);
@@ -727,32 +729,46 @@ void WorkWindow::applyModeSizePolicies(bool isTagging, bool isAnalyzing, bool is
         presentationPanel_->setSizePolicy(isPresenting ? QSizePolicy::Preferred : QSizePolicy::Ignored,
                                           QSizePolicy::Preferred);
     }
+    if (presentationPanel_) {
+        const int presentingFloor = isPresenting ? presentationPanel_->contentMinimumWidth() : 0;
+        presentationPanel_->setMinimumWidth(presentingFloor);
+    }
     if (workSideStack_) {
         workSideStack_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
-        if (isTagging) {
-            workSideStack_->setMaximumWidth(kMaximumTaggingSidePanelWidthPx);
-        } else {
-            workSideStack_->setMaximumWidth(QWIDGETSIZE_MAX);
-        }
+        workSideStack_->setMinimumWidth(isPresenting ? sidePanelFloorForCurrentMode()
+                                                     : GameControls::kMinimumPanelWidthPx);
+        workSideStack_->setMaximumWidth(kMaximumSidePanelWidthPx);
     }
+    applyVideoColumnFloor();
 }
 
-void WorkWindow::placeSidePanelForMode(bool isTagging) {
-    // Tagging keeps the event column on the left, next to the hand on the keys.
-    // Analyzing and presenting put their side panel back on the right.
+void WorkWindow::placeSidePanelOnTheLeft() {
+    // Every mode keeps the side column on the left, next to the hand on the keys.
     if (!workOuterSplitter_ || !workSideStack_ || workOuterSplitter_->indexOf(workSideStack_) < 0) return;
-    const bool onLeft = isTagging;
-    const int desiredIndex = onLeft ? 0 : 1;
-    if (workOuterSplitter_->indexOf(workSideStack_) != desiredIndex) {
-        workOuterSplitter_->insertWidget(desiredIndex, workSideStack_);
+    if (workOuterSplitter_->indexOf(workSideStack_) != 0) {
+        workOuterSplitter_->insertWidget(0, workSideStack_);
     }
-    if (onLeft) {
-        workOuterSplitter_->setStretchFactor(0, 0);
-        workOuterSplitter_->setStretchFactor(1, 4);
-    } else {
-        workOuterSplitter_->setStretchFactor(0, 4);
-        workOuterSplitter_->setStretchFactor(1, 1);
+    workOuterSplitter_->setStretchFactor(0, 0);
+    workOuterSplitter_->setStretchFactor(1, 4);
+}
+
+void WorkWindow::applyVideoColumnFloor() {
+    if (videoPlayer_) videoPlayer_->setMinimumWidth(kMinimumVideoColumnWidthPx);
+    if (videoColumn_) videoColumn_->setMinimumWidth(kMinimumVideoColumnWidthPx);
+    if (videoAndTagsSplitter_) videoAndTagsSplitter_->setMinimumWidth(kMinimumVideoColumnWidthPx);
+}
+
+int WorkWindow::sidePanelFloorForCurrentMode() const {
+    int floor = GameControls::kMinimumPanelWidthPx;
+    if (mode_ == Mode::Presenting && presentationPanel_) {
+        floor = qMax(floor, presentationPanel_->contentMinimumWidth());
     }
+    return floor;
+}
+
+void WorkWindow::syncSidePanelWidthLimits() {
+    applyModeSizePolicies(mode_ == Mode::Tagging, mode_ == Mode::Analyzing, mode_ == Mode::Presenting);
+    enforceSidePanelWidthLimits();
 }
 
 void WorkWindow::updateTagToastForMode(bool isTagging) {
@@ -762,39 +778,45 @@ void WorkWindow::updateTagToastForMode(bool isTagging) {
 }
 
 void WorkWindow::applySidePanelCompressedWidth() {
-    if (!workOuterSplitter_ || !workOuterSplitter_->isVisible()) return;
+    if (!workOuterSplitter_ || !workOuterSplitter_->isVisible() || !workSideStack_) return;
 
-    const int sideMinimumWidth = GameControls::kMinimumPanelWidthPx;
+    const int sideMinimumWidth = qMax(workSideStack_->minimumWidth(), sidePanelFloorForCurrentMode());
     const int totalWidth = workOuterSplitter_->width();
     if (totalWidth <= sideMinimumWidth) return;
 
-    const bool sideOnLeft = workSideStack_ && workOuterSplitter_->indexOf(workSideStack_) == 0;
-    const int sideWidth = sideMinimumWidth;
-    const int videoWidth = qMax(0, totalWidth - sideWidth);
-    if (sideOnLeft) {
-        workOuterSplitter_->setSizes({sideWidth, videoWidth});
-    } else {
-        workOuterSplitter_->setSizes({videoWidth, sideWidth});
-    }
-    enforceTaggingSidePanelWidthCap();
+    const int videoWidth = qMax(0, totalWidth - sideMinimumWidth);
+    workOuterSplitter_->setSizes({sideMinimumWidth, videoWidth});
+    enforceSidePanelWidthLimits();
 }
 
-void WorkWindow::enforceTaggingSidePanelWidthCap() {
-    if (!workOuterSplitter_ || mode_ != Mode::Tagging || !workSideStack_) return;
+void WorkWindow::enforceSidePanelWidthLimits() {
+    if (!workOuterSplitter_ || !workSideStack_) return;
 
     const int sideIndex = workOuterSplitter_->indexOf(workSideStack_);
     if (sideIndex < 0) return;
 
     QList<int> sizes = workOuterSplitter_->sizes();
-    if (sideIndex >= sizes.size()) return;
-    if (sizes.at(sideIndex) <= kMaximumTaggingSidePanelWidthPx) return;
+    if (sizes.size() < 2 || sideIndex >= sizes.size()) return;
 
-    const int excess = sizes.at(sideIndex) - kMaximumTaggingSidePanelWidthPx;
-    sizes[sideIndex] = kMaximumTaggingSidePanelWidthPx;
     const int videoIndex = sideIndex == 0 ? 1 : 0;
-    if (videoIndex < sizes.size()) {
-        sizes[videoIndex] += excess;
+    const int total = sizes.at(sideIndex) + sizes.at(videoIndex);
+    if (total <= 0) return;
+
+    const int sideFloor = qMax(workSideStack_->minimumWidth(), sidePanelFloorForCurrentMode());
+    if (total <= sideFloor) return;
+
+    int sideCeiling = kMaximumSidePanelWidthPx;
+    if (total > sideFloor + kMinimumVideoColumnWidthPx) {
+        sideCeiling = qMin(sideCeiling, total - kMinimumVideoColumnWidthPx);
     }
+    if (sideCeiling < sideFloor) sideCeiling = sideFloor;
+
+    const int sideWidth = qBound(sideFloor, sizes.at(sideIndex), sideCeiling);
+    if (sideWidth == sizes.at(sideIndex)) return;
+
+    sizes[sideIndex] = sideWidth;
+    sizes[videoIndex] = total - sideWidth;
+    const QSignalBlocker blocker(workOuterSplitter_);
     workOuterSplitter_->setSizes(sizes);
 }
 
@@ -1093,6 +1115,7 @@ void WorkWindow::buildVideoStageColumn() {
     buildPresentationBanner(videoColumnLayout);
 
     videoPlayer_ = new VideoPlayer(videoColumn_);
+    applyVideoColumnFloor();
     videoColumnLayout->addWidget(videoPlayer_, 1);
     tagToast_ = new TagToastOverlay(videoPlayer_->videoFrame());
     tagToast_->trackVideoFrame(videoPlayer_->videoFrame());
@@ -1136,7 +1159,6 @@ void WorkWindow::buildWorkSideStack() {
     workSideStack_->addWidget(taggingSideColumn_);
     workSideStack_->addWidget(statsWindow_);
     presentationPanel_ = new PresentationPanel(this);
-    presentationPanel_->setMinimumWidth(260);
     presentationPanel_->setExportEnabled(false);
     workSideStack_->addWidget(presentationPanel_);
 }
@@ -1178,7 +1200,7 @@ void WorkWindow::assembleWorkSplitters(QVBoxLayout* contentAreaLayout) {
 
     contentAreaLayout->addWidget(workOuterSplitter_, 1);
     connect(workOuterSplitter_, &QSplitter::splitterMoved, this,
-            &WorkWindow::enforceTaggingSidePanelWidthCap);
+            &WorkWindow::enforceSidePanelWidthLimits);
     workOuterSplitter_->hide();
 }
 
@@ -2215,6 +2237,7 @@ void WorkWindow::setXmlDropHighlightVisible(bool visible) {
 void WorkWindow::resizeEvent(QResizeEvent* event) {
     QWidget::resizeEvent(event);
     if (xmlDropHighlight_) xmlDropHighlight_->setGeometry(rect());
+    enforceSidePanelWidthLimits();
 }
 
 void WorkWindow::importXmlFromFile(const QString& filePath) {
