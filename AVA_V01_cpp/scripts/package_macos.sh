@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build an unsigned Apple Silicon AVA.app and a DMG with an Applications alias.
+# Build an unsigned Apple Silicon AVA.app and a styled DMG with an Applications alias.
 # This does not sign or notarize. Gatekeeper will warn until release_macos.sh
 # (or sign_and_notarize.sh) runs with a Developer ID certificate.
 #

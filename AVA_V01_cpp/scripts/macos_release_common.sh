@@ -17,6 +17,24 @@ AVA_VERSION_FILE="${AVA_CPP_ROOT}/VERSION"
 # Keep this file name in sync with FfmpegLocator.cpp (ava-coach-build).
 AVA_COACH_BUILD_MARKER_NAME="ava-coach-build"
 
+# Finder window for the coach DMG. Content is 660x400. The outer bounds add
+# the title bar so the pitch is not cropped and Finder does not show a scrollbar.
+# Icon positions are the FIH center spot and the right goal on that canvas.
+AVA_DMG_PACKAGING_DIRECTORY="${AVA_CPP_ROOT}/packaging/macos"
+AVA_DMG_BACKGROUND_SVG="${AVA_DMG_PACKAGING_DIRECTORY}/dmg-background.svg"
+AVA_DMG_BACKGROUND_PNG="${AVA_DMG_PACKAGING_DIRECTORY}/dmg-background.png"
+AVA_DMG_BACKGROUND_PNG_2X="${AVA_DMG_PACKAGING_DIRECTORY}/dmg-background@2x.png"
+AVA_DMG_WINDOW_WIDTH=660
+AVA_DMG_WINDOW_HEIGHT=400
+AVA_DMG_TITLEBAR_HEIGHT=28
+AVA_DMG_WINDOW_LEFT=120
+AVA_DMG_WINDOW_TOP=80
+AVA_DMG_ICON_SIZE=68
+AVA_DMG_APP_ICON_X=317
+AVA_DMG_APP_ICON_Y=206
+AVA_DMG_APPLICATIONS_ICON_X=581
+AVA_DMG_APPLICATIONS_ICON_Y=206
+
 AVA_DMG_STAGING=""
 AVA_DMG_MOUNT=""
 AVA_DMG_ATTACHED=0
@@ -506,30 +524,162 @@ ava_dmg_cleanup() {
   fi
 }
 
-ava_layout_dmg_window() {
-  local volume_name="$1"
-  if [[ "${CI:-}" == "true" || "${AVA_DMG_LAYOUT:-1}" == "0" ]]; then
+ava_png_dimensions() {
+  local path="$1"
+  local description width height
+  if [[ ! -f "$path" ]]; then
+    echo "Missing PNG: ${path}" >&2
+    return 1
+  fi
+  description="$(file -b "$path")"
+  width="$(printf '%s\n' "$description" | sed -n 's/.*PNG image data, \([0-9][0-9]*\) x \([0-9][0-9]*\).*/\1/p')"
+  height="$(printf '%s\n' "$description" | sed -n 's/.*PNG image data, \([0-9][0-9]*\) x \([0-9][0-9]*\).*/\2/p')"
+  if [[ -z "$width" || -z "$height" ]]; then
+    echo "Could not read PNG dimensions from ${path} (${description})." >&2
+    return 1
+  fi
+  printf '%s %s\n' "$width" "$height"
+}
+
+ava_require_dmg_background_assets() {
+  local one_x two_x
+  if [[ ! -f "$AVA_DMG_BACKGROUND_SVG" ]]; then
+    echo "Missing DMG background SVG: ${AVA_DMG_BACKGROUND_SVG}" >&2
+    return 1
+  fi
+  one_x="$(ava_png_dimensions "$AVA_DMG_BACKGROUND_PNG")" || return 1
+  two_x="$(ava_png_dimensions "$AVA_DMG_BACKGROUND_PNG_2X")" || return 1
+  if [[ "$one_x" != "${AVA_DMG_WINDOW_WIDTH} ${AVA_DMG_WINDOW_HEIGHT}" ]]; then
+    echo "${AVA_DMG_BACKGROUND_PNG} is ${one_x}, expected ${AVA_DMG_WINDOW_WIDTH} ${AVA_DMG_WINDOW_HEIGHT}." >&2
+    return 1
+  fi
+  if [[ "$two_x" != "$((AVA_DMG_WINDOW_WIDTH * 2)) $((AVA_DMG_WINDOW_HEIGHT * 2))" ]]; then
+    echo "${AVA_DMG_BACKGROUND_PNG_2X} is ${two_x}, expected $((AVA_DMG_WINDOW_WIDTH * 2)) $((AVA_DMG_WINDOW_HEIGHT * 2))." >&2
+    return 1
+  fi
+}
+
+ava_applescript_escape() {
+  local value="$1"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  printf '%s\n' "$value"
+}
+
+ava_hide_dmg_item() {
+  local path="$1"
+  if [[ -e "$path" ]]; then
+    chflags hidden "$path" 2>/dev/null || true
+  fi
+}
+
+ava_write_dmg_background_tiff() {
+  local destination="$1"
+  if ! command -v tiffutil >/dev/null 2>&1; then
+    echo "tiffutil is missing. Install the Xcode command line tools and retry." >&2
+    return 1
+  fi
+  # A multi-representation TIFF lets Finder draw the 1320x800 art on Retina
+  # without treating those pixels as a 1320-point image and adding scrollbars.
+  tiffutil -cathidpicheck "$AVA_DMG_BACKGROUND_PNG" "$AVA_DMG_BACKGROUND_PNG_2X" -out "$destination"
+  if [[ ! -f "$destination" ]]; then
+    echo "tiffutil did not write ${destination}." >&2
+    return 1
+  fi
+}
+
+ava_install_dmg_artwork() {
+  local mount_point="$1"
+  local application_bundle="$2"
+  local background_directory="${mount_point}/.background"
+  local volume_icon_source=""
+  ava_require_dmg_background_assets || return 1
+  mkdir -p "$background_directory"
+  ava_write_dmg_background_tiff "${background_directory}/background.tiff" || return 1
+  if [[ -f "${application_bundle}/Contents/Resources/AppIcon.icns" ]]; then
+    volume_icon_source="${application_bundle}/Contents/Resources/AppIcon.icns"
+  elif [[ -f "${AVA_CPP_ROOT}/AppIcon.icns" ]]; then
+    volume_icon_source="${AVA_CPP_ROOT}/AppIcon.icns"
+  fi
+  if [[ -n "$volume_icon_source" ]]; then
+    cp "$volume_icon_source" "${mount_point}/.VolumeIcon.icns"
+    if command -v SetFile >/dev/null 2>&1; then
+      SetFile -a C "$mount_point"
+    fi
+  fi
+  ava_hide_dmg_invisible_items "$mount_point"
+}
+
+ava_hide_dmg_invisible_items() {
+  local mount_point="$1"
+  local item_name
+  for item_name in .background .VolumeIcon.icns .fseventsd .Trashes .Spotlight-V100 .DS_Store; do
+    ava_hide_dmg_item "${mount_point}/${item_name}"
+  done
+}
+
+ava_clear_finder_info() {
+  local target="$1"
+  if [[ ! -e "$target" ]]; then
     return 0
   fi
-  osascript <<EOF || echo "Finder window layout was skipped. The disk still contains AVA and an Applications alias." >&2
+  xattr -d com.apple.FinderInfo "$target" 2>/dev/null || true
+  if [[ -d "$target" ]]; then
+    xattr -dr com.apple.FinderInfo "$target" 2>/dev/null || true
+  fi
+}
+
+ava_layout_dmg_window() {
+  local volume_name="$1"
+  local mount_point="$2"
+  local window_right window_bottom background_path escaped_volume escaped_background
+  if [[ "${AVA_DMG_LAYOUT:-1}" == "0" ]]; then
+    return 0
+  fi
+  window_right=$((AVA_DMG_WINDOW_LEFT + AVA_DMG_WINDOW_WIDTH))
+  window_bottom=$((AVA_DMG_WINDOW_TOP + AVA_DMG_WINDOW_HEIGHT + AVA_DMG_TITLEBAR_HEIGHT))
+  background_path="${mount_point}/.background/background.tiff"
+  escaped_volume="$(ava_applescript_escape "$volume_name")"
+  escaped_background="$(ava_applescript_escape "$background_path")"
+  if ! osascript <<EOF
 tell application "Finder"
-  tell disk "${volume_name}"
+  tell disk "${escaped_volume}"
     open
-    set current view of container window to icon view
-    set toolbar visible of container window to false
-    set statusbar visible of container window to false
-    set the bounds of container window to {120, 120, 720, 440}
-    set viewOptions to the icon view options of container window
+    set containerWindow to container window
+    set current view of containerWindow to icon view
+    set toolbar visible of containerWindow to false
+    set statusbar visible of containerWindow to false
+    try
+      set sidebar width of containerWindow to 0
+    end try
+    set the bounds of containerWindow to {${AVA_DMG_WINDOW_LEFT}, ${AVA_DMG_WINDOW_TOP}, ${window_right}, ${window_bottom}}
+    set viewOptions to the icon view options of containerWindow
     set arrangement of viewOptions to not arranged
-    set icon size of viewOptions to 96
-    set position of item "AVA.app" of container window to {160, 180}
-    set position of item "Applications" of container window to {440, 180}
+    set icon size of viewOptions to ${AVA_DMG_ICON_SIZE}
+    set text size of viewOptions to 12
+    set background picture of viewOptions to POSIX file "${escaped_background}"
+    try
+      set extension hidden of item "AVA.app" of containerWindow to true
+    end try
+    delay 1
+    try
+      set position of item "AVA" of containerWindow to {${AVA_DMG_APP_ICON_X}, ${AVA_DMG_APP_ICON_Y}}
+    on error
+      set position of item "AVA.app" of containerWindow to {${AVA_DMG_APP_ICON_X}, ${AVA_DMG_APP_ICON_Y}}
+    end try
+    set position of item "Applications" of containerWindow to {${AVA_DMG_APPLICATIONS_ICON_X}, ${AVA_DMG_APPLICATIONS_ICON_Y}}
+    set the bounds of containerWindow to {${AVA_DMG_WINDOW_LEFT}, ${AVA_DMG_WINDOW_TOP}, ${window_right}, ${window_bottom}}
     update without registering applications
     delay 2
     close
   end tell
 end tell
 EOF
+  then
+    echo "Finder could not apply the field-hockey DMG layout." >&2
+    echo "The disk still contains AVA and an Applications alias, but the pitch window was not saved." >&2
+    return 1
+  fi
 }
 
 ava_create_dmg() {
@@ -537,6 +687,7 @@ ava_create_dmg() {
   local disk_image_path="$2"
   local volume_name="$3"
   local app_kilobytes image_megabytes readwrite_image
+  local app_was_signed=0 app_was_stapled=0
   AVA_DMG_STAGING="$(mktemp -d "${TMPDIR:-/tmp}/ava-dmg.XXXXXX")"
   AVA_DMG_MOUNT="${AVA_DMG_STAGING}/mount"
   AVA_DMG_ATTACHED=0
@@ -565,12 +716,24 @@ ava_create_dmg() {
     echo "Applications alias does not point at /Applications." >&2
     return 1
   fi
-  # Finder icon layout writes extra attributes onto AVA.app and breaks a
-  # signature that was already applied. Unsigned images can still be arranged.
+  ava_install_dmg_artwork "$AVA_DMG_MOUNT" "$application_bundle" || return 1
+  # Layout writes .DS_Store on the volume. Finder can also stamp FinderInfo on
+  # AVA.app; that attribute is stripped afterwards so a signed, stapled bundle
+  # still verifies.
   if codesign --verify "${AVA_DMG_MOUNT}/AVA.app" >/dev/null 2>&1; then
-    echo "Skipping Finder layout so the signed app is left unchanged."
-  else
-    ava_layout_dmg_window "$volume_name"
+    app_was_signed=1
+  fi
+  if [[ "$app_was_signed" -eq 1 ]] && xcrun stapler validate "${AVA_DMG_MOUNT}/AVA.app" >/dev/null 2>&1; then
+    app_was_stapled=1
+  fi
+  ava_layout_dmg_window "$volume_name" "$AVA_DMG_MOUNT" || return 1
+  ava_clear_finder_info "${AVA_DMG_MOUNT}/AVA.app"
+  ava_hide_dmg_invisible_items "$AVA_DMG_MOUNT"
+  if [[ "$app_was_signed" -eq 1 ]]; then
+    codesign --verify --deep --strict "${AVA_DMG_MOUNT}/AVA.app"
+  fi
+  if [[ "$app_was_stapled" -eq 1 ]]; then
+    xcrun stapler validate "${AVA_DMG_MOUNT}/AVA.app"
   fi
   sync || true
   ava_detach_mounted_image "$AVA_DMG_MOUNT"
@@ -618,6 +781,18 @@ ava_verify_dmg_layout() {
   fi
   if [[ ! -f "${AVA_DMG_MOUNT}/AVA.app/Contents/Resources/${AVA_COACH_BUILD_MARKER_NAME}" ]]; then
     echo "Disk image is missing the coach-build marker." >&2
+    return 1
+  fi
+  if [[ ! -f "${AVA_DMG_MOUNT}/.background/background.tiff" ]]; then
+    echo "Disk image is missing the Retina pitch background .background/background.tiff." >&2
+    return 1
+  fi
+  if [[ ! -f "${AVA_DMG_MOUNT}/.VolumeIcon.icns" ]]; then
+    echo "Disk image is missing the hidden volume icon .VolumeIcon.icns." >&2
+    return 1
+  fi
+  if [[ "${AVA_DMG_LAYOUT:-1}" != "0" && ! -f "${AVA_DMG_MOUNT}/.DS_Store" ]]; then
+    echo "Disk image is missing Finder layout metadata .DS_Store." >&2
     return 1
   fi
   plist_path="${AVA_DMG_MOUNT}/AVA.app/Contents/Info.plist"

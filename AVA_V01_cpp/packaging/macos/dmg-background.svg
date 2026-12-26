@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="800" viewBox="0 0 1320 800">
+  <rect width="1320" height="800" fill="#eceae4"/>
+  <!-- Subtle turf tint -->
+  <rect x="113.02" y="98.50" width="1041.96" height="627.00" fill="#070708" fill-opacity="0.035"/>
+  <!-- Outer boundary -->
+  <rect x="113.02" y="98.50" width="1041.96" height="627.00" fill="none" stroke="#070708" stroke-opacity="0.78" stroke-width="2.2"/>
+  <!-- Center line & spot -->
+  <line x1="634.00" y1="98.50" x2="634.00" y2="725.50" stroke="#070708" stroke-opacity="0.65" stroke-width="2.0"/>
+  <circle cx="634.00" cy="412.00" r="4.5" fill="#070708" fill-opacity="0.85"/>
+  <!-- 23m lines -->
+  <line x1="374.08" y1="98.50" x2="374.08" y2="725.50" stroke="#070708" stroke-opacity="0.38" stroke-width="1.6"/>
+  <line x1="893.92" y1="98.50" x2="893.92" y2="725.50" stroke="#070708" stroke-opacity="0.38" stroke-width="1.6"/>
+  <!-- 5m dashed arcs -->
+  <path d="M 113.02 167.36 A 223.78 223.78 0 0 1 336.80 391.14 L 336.80 432.86 A 223.78 223.78 0 0 1 113.02 656.64" fill="none" stroke="#070708" stroke-opacity="0.35" stroke-width="1.6" stroke-dasharray="7 10"/>
+  <path d="M 1154.98 167.36 A 223.78 223.78 0 0 0 931.20 391.14 L 931.20 432.86 A 223.78 223.78 0 0 0 1154.98 656.64" fill="none" stroke="#070708" stroke-opacity="0.35" stroke-width="1.6" stroke-dasharray="7 10"/>
+  <!-- Shooting circles (D) -->
+  <path d="M 113.02 224.36 A 166.78 166.78 0 0 1 279.80 391.14 L 279.80 432.86 A 166.78 166.78 0 0 1 113.02 599.64" fill="none" stroke="#070708" stroke-opacity="0.78" stroke-width="2.2"/>
+  <path d="M 1154.98 224.36 A 166.78 166.78 0 0 0 988.20 391.14 L 988.20 432.86 A 166.78 166.78 0 0 0 1154.98 599.64" fill="none" stroke="#070708" stroke-opacity="0.78" stroke-width="2.2"/>
+  <!-- Goals (exact FIH 3.66m x 1.2m) -->
+  <rect x="99.34" y="391.14" width="13.68" height="41.72" fill="none" stroke="#070708" stroke-opacity="0.78" stroke-width="2.2"/>
+  <rect x="1154.98" y="391.14" width="13.68" height="41.72" fill="#070708" fill-opacity="0.12" stroke="#070708" stroke-opacity="0.92" stroke-width="2.4"/>
+  <!-- Penalty spots -->
+  <circle cx="185.98" cy="412.00" r="4.0" fill="#070708" fill-opacity="0.85"/>
+  <circle cx="1082.02" cy="412.00" r="4.0" fill="#070708" fill-opacity="0.85"/>
+  <!-- Tactical drag arrow -->
+  <line x1="729.00" y1="412.00" x2="1056.82" y2="412.00" stroke="#070708" stroke-opacity="0.50" stroke-width="2.2" stroke-dasharray="8 8"/>
+  <polyline points="1040.82,401.00 1058.82,412.00 1040.82,423.00" fill="none" stroke="#070708" stroke-opacity="0.85" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Top micro-header -->
+  <text x="113.02" y="52" fill="#070708" fill-opacity="0.88" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="18" font-weight="600" letter-spacing="5">AVA</text>
+  <text x="1154.98" y="52" text-anchor="end" fill="#4a4843" fill-opacity="0.85" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16" letter-spacing="0.3">Arrastra AVA al arco para instalar</text>
+</svg>
