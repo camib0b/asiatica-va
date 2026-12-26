@@ -19,9 +19,9 @@ ava_release_usage() {
   cat <<EOF
 Usage: $(basename "$0") [--patch|--minor|--major] [--push]
 
-Bumps AVA_V01_cpp/VERSION, builds the coach DMG, notarizes it, then commits
-and tags. The default bump is patch. --push sends the branch and the tag to
-origin. Without --push, the script prints the push commands and stops.
+Bumps AVA_V01_cpp/VERSION, builds the styled coach DMG, notarizes it, then
+commits and tags. The default bump is patch. --push sends the branch and the
+tag to origin. Without --push, the script prints the push commands and stops.
 EOF
 }
 

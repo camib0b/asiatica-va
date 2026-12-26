@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Sign dist/AVA.app inside-out, notarize and staple the app, then build a DMG,
-# sign that DMG, and notarize and staple it. Does not use codesign --deep.
+# Sign dist/AVA.app inside-out, notarize and staple the app, then build a
+# styled DMG, sign that DMG, and notarize and staple it. Does not use
+# codesign --deep.
 # Nested frameworks, plugins, and the FFmpeg helpers are signed before the
 # outer bundle. The DMG is signed on its own; stapling an unsigned image fails.
 #
@@ -88,7 +89,7 @@ ava_write_release_info \
   "$DEPLOYMENT_TARGET" \
   "$GIT_SHA"
 ava_write_application_zip "$APPLICATION_BUNDLE" "$ZIP_PATH"
-AVA_DMG_LAYOUT=0 ava_create_dmg "$APPLICATION_BUNDLE" "$DISK_IMAGE_PATH" "AVA"
+ava_create_dmg "$APPLICATION_BUNDLE" "$DISK_IMAGE_PATH" "AVA"
 AVA_DMG_EXPECT_SIGNATURE=1 ava_verify_dmg_layout "$DISK_IMAGE_PATH"
 echo "Signing the disk image with ${IDENTITY}"
 ava_sign_disk_image "$DISK_IMAGE_PATH" "$IDENTITY"

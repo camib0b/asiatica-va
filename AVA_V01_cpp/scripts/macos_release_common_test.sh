@@ -117,8 +117,34 @@ assert_equal "$(ava_resolve_path "${LINK_FIXTURE}/macdeployqt")" "${LINK_FIXTURE
 assert_equal "$(ava_qt_prefix_from_tool "${LINK_FIXTURE}/macdeployqt")" "${LINK_FIXTURE}/qt" "qt prefix"
 
 assert_equal "$AVA_COACH_BUILD_MARKER_NAME" "ava-coach-build" "marker name"
+assert_equal "$AVA_DMG_WINDOW_WIDTH" "660" "dmg window width"
+assert_equal "$AVA_DMG_WINDOW_HEIGHT" "400" "dmg window height"
+assert_equal "$AVA_DMG_TITLEBAR_HEIGHT" "28" "dmg titlebar height"
+assert_equal "$AVA_DMG_ICON_SIZE" "68" "dmg icon size"
+assert_equal "$AVA_DMG_APP_ICON_X" "317" "AVA icon x"
+assert_equal "$AVA_DMG_APP_ICON_Y" "206" "AVA icon y"
+assert_equal "$AVA_DMG_APPLICATIONS_ICON_X" "581" "Applications icon x"
+assert_equal "$AVA_DMG_APPLICATIONS_ICON_Y" "206" "Applications icon y"
+ava_require_dmg_background_assets
+assert_equal "$(ava_png_dimensions "$AVA_DMG_BACKGROUND_PNG")" "660 400" "1x background size"
+assert_equal "$(ava_png_dimensions "$AVA_DMG_BACKGROUND_PNG_2X")" "1320 800" "2x background size"
+if ! grep -q 'viewBox="0 0 1320 800"' "$AVA_DMG_BACKGROUND_SVG"; then
+  fail "DMG background SVG must keep the 1320x800 FIH canvas"
+fi
+if ! grep -q 'fill="#eceae4"' "$AVA_DMG_BACKGROUND_SVG"; then
+  fail "DMG background SVG must keep the light #eceae4 field"
+fi
 if ! declare -F ava_sign_disk_image >/dev/null; then
   fail "ava_sign_disk_image is missing"
+fi
+if ! declare -F ava_layout_dmg_window >/dev/null; then
+  fail "ava_layout_dmg_window is missing"
+fi
+if ! declare -F ava_install_dmg_artwork >/dev/null; then
+  fail "ava_install_dmg_artwork is missing"
+fi
+if grep -q 'AVA_DMG_LAYOUT=0' "${AVA_SCRIPT_DIR}/sign_and_notarize.sh"; then
+  fail "sign_and_notarize.sh must keep the styled Finder layout on the notarized DMG"
 fi
 if ! declare -F ava_notarytool >/dev/null; then
   fail "ava_notarytool is missing"

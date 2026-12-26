@@ -59,7 +59,7 @@ From a clean checkout on your Mac:
 ./AVA_V01_cpp/scripts/release_macos.sh
 ```
 
-That bumps the patch number (`0.1.0` → `0.1.1`), downloads the pinned static ffmpeg and ffprobe, builds a Release Apple Silicon app for macOS 12 or later, copies the helpers into `Contents/Helpers`, deploys Qt, and writes a DMG with an Applications alias. It signs nested code from the inside out with the hardened-runtime entitlements, notarizes and staples the app, then signs, notarizes, and staples the DMG. After that succeeds it commits `AVA_V01_cpp/VERSION` and creates the tag `v0.1.1`. It does not push.
+That bumps the patch number (`0.1.0` → `0.1.1`), downloads the pinned static ffmpeg and ffprobe, builds a Release Apple Silicon app for macOS 12 or later, copies the helpers into `Contents/Helpers`, deploys Qt, and writes a DMG with an Applications alias. The DMG opens as a `660 × 400` field-hockey pitch: AVA starts on the center spot and Applications sits in the right goal. Artwork lives in `AVA_V01_cpp/packaging/macos/`. The script uses `hdiutil`, `tiffutil`, and Finder; `create-dmg` is not required. It signs nested code from the inside out with the hardened-runtime entitlements, notarizes and staples the app, then signs, notarizes, and staples the DMG. After that succeeds it commits `AVA_V01_cpp/VERSION` and creates the tag `v0.1.1`. It does not push.
 
 ```bash
 ./AVA_V01_cpp/scripts/release_macos.sh --minor
@@ -100,7 +100,7 @@ Gatekeeper should say `accepted` and `source=Notarized Developer ID`. `stapler v
 ## What the coach does
 
 1. Download the DMG.
-2. Open it and drag AVA onto Applications.
+2. Open it and drag AVA from the center spot onto Applications in the right goal.
 3. Open AVA from Applications and import a video.
 
 The build is Apple Silicon only and requires macOS 12 or later. Coaches do not install Qt, Homebrew, or FFmpeg. If the bundled helpers are missing, AVA says so. It does not quietly use a Homebrew FFmpeg that happens to be on your Mac.
