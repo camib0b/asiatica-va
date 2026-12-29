@@ -23,7 +23,7 @@ VoiceCommandBar::VoiceCommandBar(VoiceCommandController* controller, QWidget* pa
   microphoneButton_ = new QToolButton(this);
   microphoneButton_->setObjectName(QStringLiteral("VoiceMicrophoneButton"));
   microphoneButton_->setCheckable(true);
-  microphoneButton_->setMinimumWidth(0);
+  microphoneButton_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
   Style::setVariant(microphoneButton_, "ghost");
   Style::setSize(microphoneButton_, "sm");
   Style::usePointingHandCursor(microphoneButton_);
@@ -32,7 +32,7 @@ VoiceCommandBar::VoiceCommandBar(VoiceCommandController* controller, QWidget* pa
 
   settingsButton_ = new QToolButton(this);
   settingsButton_->setObjectName(QStringLiteral("VoiceSettingsButton"));
-  settingsButton_->setMinimumWidth(0);
+  settingsButton_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
   Style::setVariant(settingsButton_, "ghost");
   Style::setSize(settingsButton_, "sm");
   Style::usePointingHandCursor(settingsButton_);
@@ -46,6 +46,7 @@ VoiceCommandBar::VoiceCommandBar(VoiceCommandController* controller, QWidget* pa
   statusLabel_ = new QLabel(this);
   statusLabel_->setObjectName(QStringLiteral("VoiceStatusLabel"));
   statusLabel_->setTextFormat(Qt::PlainText);
+  statusLabel_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Preferred);
 
   feedbackLabel_ = new QLabel(this);
   feedbackLabel_->setObjectName(QStringLiteral("VoiceFeedbackLabel"));
@@ -148,6 +149,8 @@ void VoiceCommandBar::applyVisualState() {
   const bool denied = state == VoiceCommandController::State::PermissionDenied;
 
   if (microphoneButton_) {
+    microphoneButton_->ensurePolished();
+    microphoneButton_->setMinimumWidth(microphoneButton_->sizeHint().width());
     microphoneButton_->setEnabled(available && videoOpen);
     microphoneButton_->setChecked(listening);
     Style::setState(microphoneButton_, "listening", listening);
@@ -159,6 +162,8 @@ void VoiceCommandBar::applyVisualState() {
     }
   }
   if (settingsButton_) {
+    settingsButton_->ensurePolished();
+    settingsButton_->setMinimumWidth(settingsButton_->sizeHint().width());
     settingsButton_->setVisible(denied);
     settingsButton_->setEnabled(denied);
     if (denied) {

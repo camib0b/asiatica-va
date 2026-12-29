@@ -79,10 +79,13 @@ QStringList synonymsForMainEvent(EventCatalog::EventId eventId) {
     case EventCatalog::EventId::Goal:
       return {QStringLiteral("gol"), QStringLiteral("goal")};
     case EventCatalog::EventId::Shot:
-      return {QStringLiteral("tiro"), QStringLiteral("shot"), QStringLiteral("disparo")};
+      return {QStringLiteral("tiro"), QStringLiteral("shot"), QStringLiteral("disparo"),
+              QStringLiteral("shoot")};
     case EventCatalog::EventId::PenaltyCorner:
+      // Chilean coaches say corto and also the English hockey word corner.
+      // Flick and push stay follow-ups and are not aliases of a top-level event.
       return {QStringLiteral("corto"), QStringLiteral("corner corto"), QStringLiteral("corner"),
-              QStringLiteral("penalty corner"), QStringLiteral("pc")};
+              QStringLiteral("córner"), QStringLiteral("penalty corner"), QStringLiteral("pc")};
     case EventCatalog::EventId::PenaltyCornerFoul:
       return {QStringLiteral("falta pc"), QStringLiteral("falta de corto"),
               QStringLiteral("pc foul")};
@@ -104,7 +107,7 @@ QStringList synonymsForMainEvent(EventCatalog::EventId eventId) {
               QStringLiteral("seventy five yard"), QStringLiteral("75 yd"),
               QStringLiteral("75yd")};
     case EventCatalog::EventId::Turnover:
-      return {QStringLiteral("perdida"), QStringLiteral("turnover")};
+      return {QStringLiteral("perdida"), QStringLiteral("pérdida"), QStringLiteral("turnover")};
     case EventCatalog::EventId::Special:
       return {QStringLiteral("especial"), QStringLiteral("special")};
     case EventCatalog::EventId::PenaltyStroke:

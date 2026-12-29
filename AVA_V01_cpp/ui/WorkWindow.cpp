@@ -49,7 +49,7 @@
 #include "../voice/VoiceCommandController.h"
 #include "../voice/VoiceHostClock.h"
 
-#include <QShortcut>
+#include <QKeyEvent>
 
 #include <QLabel>
 #include <QLineEdit>
@@ -198,6 +198,7 @@ WorkWindow::WorkWindow(QWidget* parent)
 WorkWindow::~WorkWindow() {
     // ~QWidget can emit focusChanged after this WorkWindow destructor has finished.
     if (QApplication* application = qobject_cast<QApplication*>(QApplication::instance())) {
+        application->removeEventFilter(this);
         disconnect(application, &QApplication::focusChanged, this,
                    &WorkWindow::onApplicationFocusWidgetChanged);
     }
@@ -952,12 +953,9 @@ void WorkWindow::buildVoiceCommandBar(QHBoxLayout* videoControlsLayout) {
     voiceCommandBar_ = new VoiceCommandBar(voiceCommandController_, this);
     videoControlsLayout->addWidget(voiceCommandBar_, 0, Qt::AlignRight | Qt::AlignVCenter);
 
-    voiceMicrophoneShortcut_ =
-        new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V), this);
-    voiceMicrophoneShortcut_->setContext(Qt::ApplicationShortcut);
-    connect(voiceMicrophoneShortcut_, &QShortcut::activated, this, [this]() {
-        if (voiceCommandController_) voiceCommandController_->toggleListening();
-    });
+    if (QApplication* application = qobject_cast<QApplication*>(QApplication::instance())) {
+        application->installEventFilter(this);
+    }
     refreshVoiceCommandAvailability();
 }
 
@@ -1681,7 +1679,6 @@ void WorkWindow::applyVideoCommandAvailability() {
 void WorkWindow::refreshVoiceCommandAvailability() {
     const bool videoOpen = hasOpenVideo();
     if (voiceCommandBar_) voiceCommandBar_->setVideoOpen(videoOpen);
-    if (voiceMicrophoneShortcut_) voiceMicrophoneShortcut_->setEnabled(videoOpen);
     if (voiceCommandController_) voiceCommandController_->refreshVocabulary();
 }
 
@@ -2327,8 +2324,68 @@ void WorkWindow::watchWidgetForXmlDrag(QWidget* widget) {
     }
 }
 
+bool WorkWindow::handleVoiceShortcutEvent(QEvent* event) {
+    if (event == nullptr || voiceCommandController_ == nullptr) return false;
+    if (event->type() != QEvent::KeyPress && event->type() != QEvent::KeyRelease) return false;
+
+    auto* keyEvent = static_cast<QKeyEvent*>(event);
+    const bool chordHeld = keyEvent->modifiers().testFlag(Qt::ControlModifier) &&
+                           keyEvent->modifiers().testFlag(Qt::ShiftModifier);
+    const bool isVoiceKey = keyEvent->key() == Qt::Key_V;
+    const bool modifierReleased =
+        keyEvent->key() == Qt::Key_Control || keyEvent->key() == Qt::Key_Shift ||
+        keyEvent->key() == Qt::Key_Meta;
+
+    if (event->type() == QEvent::KeyPress) {
+        if (!isVoiceKey || !chordHeld) return false;
+        if (keyEvent->isAutoRepeat()) return voiceShortcutGestureActive_;
+        if (!hasOpenVideo()) return false;
+        voiceShortcutGestureActive_ = true;
+        voiceShortcutPressTimer_.start();
+        const VoiceCommandController::State state = voiceCommandController_->state();
+        voiceShortcutStartedListening_ =
+            state == VoiceCommandController::State::Idle ||
+            state == VoiceCommandController::State::Failed ||
+            state == VoiceCommandController::State::PermissionDenied;
+        if (voiceShortcutStartedListening_ && voiceCommandsAreAllowed()) {
+            voiceCommandController_->beginPushToTalk();
+        } else {
+            voiceShortcutStartedListening_ = false;
+        }
+        return true;
+    }
+
+    if (!voiceShortcutGestureActive_) return false;
+    if (!isVoiceKey && !modifierReleased) return false;
+    finishVoiceShortcutGesture();
+    return isVoiceKey;
+}
+
+void WorkWindow::finishVoiceShortcutGesture() {
+    if (!voiceShortcutGestureActive_ || voiceCommandController_ == nullptr) {
+        voiceShortcutGestureActive_ = false;
+        voiceShortcutStartedListening_ = false;
+        return;
+    }
+    const bool heldLongEnough =
+        voiceShortcutPressTimer_.isValid() && voiceShortcutPressTimer_.elapsed() >= 400;
+    if (voiceShortcutStartedListening_ && heldLongEnough) {
+        voiceCommandController_->endPushToTalk();
+    } else if (!voiceShortcutStartedListening_) {
+        voiceCommandController_->toggleListening();
+    }
+    voiceShortcutGestureActive_ = false;
+    voiceShortcutStartedListening_ = false;
+}
+
 bool WorkWindow::eventFilter(QObject* watched, QEvent* event) {
     if (event == nullptr || watched == nullptr) return false;
+    if (handleVoiceShortcutEvent(event)) return true;
+
+    auto* watchedWidget = qobject_cast<QWidget*>(watched);
+    if (watched != this && (watchedWidget == nullptr || !isAncestorOf(watchedWidget))) {
+        return false;
+    }
 
     if (event->type() == QEvent::ChildAdded) {
         auto* childEvent = static_cast<QChildEvent*>(event);

@@ -19,6 +19,7 @@ public:
 
   void setAvailable(bool available);
   void setPermissionGranted(bool granted);
+  void setPermissionErrorMessage(const QString& errorMessage);
   void emitSpeechOnset(qint64 audioHostTimeMs = 0);
   void emitPartial(const QString& text);
   void emitFinal(const QString& text, double confidence = -1.0);
@@ -34,6 +35,7 @@ private:
   bool available_ = true;
   bool listening_ = false;
   bool permissionGranted_ = true;
+  QString permissionErrorMessage_ = QStringLiteral("denied");
   QStringList contextualPhrases_;
   AppLocale::Language language_ = AppLocale::Language::Spanish;
   int startCount_ = 0;

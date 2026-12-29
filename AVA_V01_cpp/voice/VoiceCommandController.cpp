@@ -172,7 +172,15 @@ void VoiceCommandController::handlePermissionFinished(bool granted, const QStrin
       return;
     }
     transitionTo(State::PermissionDenied);
-    setFeedback(AppLocale::trUi("voice.permission_denied"), VoiceFeedbackKind::PermissionDenied);
+    if (errorMessage == QLatin1String("denied-microphone")) {
+      setFeedback(AppLocale::trUi("voice.permission_denied_microphone"),
+                  VoiceFeedbackKind::PermissionDenied);
+    } else if (errorMessage == QLatin1String("denied-speech")) {
+      setFeedback(AppLocale::trUi("voice.permission_denied_speech"),
+                  VoiceFeedbackKind::PermissionDenied);
+    } else {
+      setFeedback(AppLocale::trUi("voice.permission_denied"), VoiceFeedbackKind::PermissionDenied);
+    }
     return;
   }
   startEngineIfReady();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDate>
+#include <QElapsedTimer>
 #include <QWidget>
 #include <QtGlobal>
 #include <QString>
@@ -68,7 +69,6 @@ class ExplicitStateMachineTest;
 class VoiceCommandController;
 class VoiceCommandBar;
 class SpeechCommandEngine;
-class QShortcut;
 
 class WorkWindow final : public QWidget, public VoiceCommandTarget {
   Q_OBJECT
@@ -277,6 +277,8 @@ private:
   void onVideoPositionChanged(qint64 positionMs);
   void onVideoDurationChanged(qint64 durationMs);
   void refreshVoiceCommandAvailability();
+  bool handleVoiceShortcutEvent(QEvent* event);
+  void finishVoiceShortcutGesture();
 
   bool voiceCommandsAreAllowed() const override;
   bool taggingSurfaceIsActive() const override;
@@ -426,8 +428,11 @@ private:
   VoiceCommandBar* voiceCommandBar_ = nullptr;
   VoiceCommandController* voiceCommandController_ = nullptr;
   SpeechCommandEngine* speechCommandEngine_ = nullptr;
-  QShortcut* voiceMicrophoneShortcut_ = nullptr;
   std::optional<qint64> pendingVoiceMarkMs_;
+  // Gesture flags for Ctrl+Shift+V. Listening itself stays in VoiceCommandController.
+  bool voiceShortcutGestureActive_ = false;
+  bool voiceShortcutStartedListening_ = false;
+  QElapsedTimer voiceShortcutPressTimer_;
   QToolButton* videoMenuButton_ = nullptr;
   QAction* replaceVideoAction_ = nullptr;
   QAction* closeVideoAction_ = nullptr;

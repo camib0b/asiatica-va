@@ -1,6 +1,9 @@
 #include "AppLocale.h"
+#include "ComposedSpeechCommandEngine.h"
 #include "EventCatalog.h"
+#include "FakeAudioCapture.h"
 #include "FakeSpeechCommandEngine.h"
+#include "FakeTranscriptionEngine.h"
 #include "GameControls.h"
 #include "SpeechCommandDispatcher.h"
 #include "SpeechCommandMatcher.h"
@@ -19,6 +22,7 @@
 #include <QToolButton>
 
 #include <cmath>
+#include <memory>
 #include <optional>
 
 namespace {
@@ -154,10 +158,15 @@ private slots:
   void lowConfidenceDoesNotMatch();
   void ambiguousMatchDoesNotChooseAnAction();
   void followUpNamesAreNotVoiceCommandsInV1();
+  void flickAndPushAreNotTopLevelVoiceCommands();
   void playbackPhrasesMatchPlayAndPauseSeparately();
   void periodPhrasesStaySeparate();
   void onsetClockKeepsPausedAndSeekedMarks();
   void fakeEngineDispatchUsesOnsetMark();
+  void fakeEngineDispatchKeepsOnsetAcrossPauseAndSeek();
+  void composedEngineForwardsCaptureFramesAndOnset();
+  void microphoneDenialShowsMicrophoneMessage();
+  void speechDenialShowsSpeechMessage();
   void fakeEnginePartialDoesNotDispatch();
   void fakeEngineLowConfidenceDoesNotDispatch();
   void taggingWithoutOnsetDoesNotUseRecognitionTime();
@@ -256,6 +265,22 @@ void VoiceCommandTest::ambiguousMatchDoesNotChooseAnAction() {
   QCOMPARE(match.status, SpeechMatchStatus::Ambiguous);
 }
 
+void VoiceCommandTest::flickAndPushAreNotTopLevelVoiceCommands() {
+  const SpeechCommandVocabularySnapshot vocabulary = idleVocabulary();
+  QCOMPARE(SpeechCommandMatcher::match(finalRecognition(QStringLiteral("flick")), vocabulary).status,
+           SpeechMatchStatus::NotUnderstood);
+  QCOMPARE(SpeechCommandMatcher::match(finalRecognition(QStringLiteral("push")), vocabulary).status,
+           SpeechMatchStatus::NotUnderstood);
+  const SpeechCommandMatch corner =
+      SpeechCommandMatcher::match(finalRecognition(QStringLiteral("corner")), vocabulary);
+  QCOMPARE(corner.status, SpeechMatchStatus::Matched);
+  QCOMPARE(corner.eventId, EventCatalog::EventId::PenaltyCorner);
+  const SpeechCommandMatch englishGoal =
+      SpeechCommandMatcher::match(finalRecognition(QStringLiteral("Goal")), vocabulary);
+  QCOMPARE(englishGoal.status, SpeechMatchStatus::Matched);
+  QCOMPARE(englishGoal.eventId, EventCatalog::EventId::Goal);
+}
+
 void VoiceCommandTest::followUpNamesAreNotVoiceCommandsInV1() {
   const SpeechCommandMatch idle =
       SpeechCommandMatcher::match(finalRecognition(QStringLiteral("Al arco")), idleVocabulary());
@@ -332,6 +357,96 @@ void VoiceCommandTest::fakeEngineDispatchUsesOnsetMark() {
   QCOMPARE(target.lastMainEvent, EventCatalog::EventId::Goal);
   QCOMPARE(target.lastDispatchMarkMs, 15000);
   QVERIFY(!target.pendingMarkMs.has_value());
+}
+
+void VoiceCommandTest::fakeEngineDispatchKeepsOnsetAcrossPauseAndSeek() {
+  FakeSpeechCommandEngine engine;
+  FakeVoiceCommandTarget target;
+  VoiceCommandController controller(&engine, &target);
+  controller.setVideoOpen(true);
+  controller.toggleListening();
+  QCOMPARE(controller.state(), VoiceCommandController::State::Listening);
+
+  target.hostTimeMs = 1000;
+  target.positionMs = 15000;
+  target.playing = true;
+  QTest::qWait(50);
+
+  target.hostTimeMs = 1200;
+  target.positionMs = 15200;
+  engine.emitSpeechOnset(1200);
+
+  target.playing = false;
+  target.hostTimeMs = 1400;
+  target.positionMs = 15200;
+  QTest::qWait(50);
+
+  target.hostTimeMs = 1600;
+  target.positionMs = 4000;
+  QTest::qWait(50);
+
+  engine.emitFinal(QStringLiteral("Gol"));
+  QCOMPARE(target.lastMainEvent, EventCatalog::EventId::Goal);
+  QCOMPARE(target.lastDispatchMarkMs, 15200);
+  QVERIFY(!target.pendingMarkMs.has_value());
+}
+
+void VoiceCommandTest::composedEngineForwardsCaptureFramesAndOnset() {
+  auto capture = std::make_unique<FakeAudioCapture>();
+  auto transcription = std::make_unique<FakeTranscriptionEngine>();
+  FakeAudioCapture* capturePointer = capture.get();
+  FakeTranscriptionEngine* transcriptionPointer = transcription.get();
+  ComposedSpeechCommandEngine engine(std::move(capture), std::move(transcription));
+
+  QSignalSpy onsetSpy(&engine, &SpeechCommandEngine::speechOnset);
+  QSignalSpy finalSpy(&engine, &SpeechCommandEngine::recognitionFinished);
+  engine.requestPermissions();
+  engine.startListening();
+  QVERIFY(engine.isListening());
+
+  AudioPcmFrame frame;
+  frame.pcmInt16Mono = QByteArray(320, '\1');
+  frame.sampleRateHz = 16000;
+  frame.hostTimeMs = 2500;
+  capturePointer->emitFrame(frame);
+  QCOMPARE(transcriptionPointer->appendedFrameCount(), 1);
+  QCOMPARE(transcriptionPointer->lastSampleRateHz(), 16000);
+  QCOMPARE(transcriptionPointer->lastPcm().size(), 320);
+
+  capturePointer->emitSpeechOnset(2500);
+  QCOMPARE(onsetSpy.count(), 1);
+  QCOMPARE(onsetSpy.at(0).at(1).toLongLong(), 2500);
+  QCOMPARE(transcriptionPointer->beginUtteranceCount(), 1);
+
+  capturePointer->emitSpeechEnded();
+  QCOMPARE(transcriptionPointer->finishUtteranceCount(), 1);
+
+  transcriptionPointer->emitFinal(QStringLiteral("Gol"));
+  QCOMPARE(finalSpy.count(), 1);
+}
+
+void VoiceCommandTest::microphoneDenialShowsMicrophoneMessage() {
+  FakeSpeechCommandEngine engine;
+  FakeVoiceCommandTarget target;
+  VoiceCommandController controller(&engine, &target);
+  controller.setVideoOpen(true);
+  engine.setPermissionGranted(false);
+  engine.setPermissionErrorMessage(QStringLiteral("denied-microphone"));
+  controller.toggleListening();
+  QCOMPARE(controller.state(), VoiceCommandController::State::PermissionDenied);
+  QCOMPARE(controller.feedbackText(), AppLocale::trUi("voice.permission_denied_microphone"));
+}
+
+void VoiceCommandTest::speechDenialShowsSpeechMessage() {
+  FakeSpeechCommandEngine engine;
+  FakeVoiceCommandTarget target;
+  VoiceCommandController controller(&engine, &target);
+  controller.setVideoOpen(true);
+  engine.setPermissionGranted(false);
+  engine.setPermissionErrorMessage(QStringLiteral("denied-speech"));
+  controller.toggleListening();
+  QCOMPARE(controller.state(), VoiceCommandController::State::PermissionDenied);
+  QCOMPARE(controller.feedbackText(), AppLocale::trUi("voice.permission_denied_speech"));
 }
 
 void VoiceCommandTest::fakeEnginePartialDoesNotDispatch() {

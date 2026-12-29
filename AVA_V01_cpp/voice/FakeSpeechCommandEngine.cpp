@@ -16,7 +16,11 @@ void FakeSpeechCommandEngine::setRecognitionLanguage(AppLocale::Language languag
 
 void FakeSpeechCommandEngine::requestPermissions() {
   emit permissionFinished(permissionGranted_,
-                          permissionGranted_ ? QString() : QStringLiteral("denied"));
+                          permissionGranted_ ? QString() : permissionErrorMessage_);
+}
+
+void FakeSpeechCommandEngine::setPermissionErrorMessage(const QString& errorMessage) {
+  permissionErrorMessage_ = errorMessage;
 }
 
 void FakeSpeechCommandEngine::startListening() {
