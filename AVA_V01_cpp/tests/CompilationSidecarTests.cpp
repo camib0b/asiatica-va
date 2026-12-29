@@ -1326,6 +1326,7 @@ int runMatchSessionFileTests(int argc, char** argv);
 int runStateMachineTests(int argc, char** argv);
 int runQuarterChipTests(int argc, char** argv);
 int runSidePanelLayoutTests(int argc, char** argv);
+int runVoiceCommandTests(int argc, char** argv);
 
 int main(int argc, char** argv) {
     QApplication application(argc, argv);
@@ -1439,6 +1440,10 @@ int main(int argc, char** argv) {
     const int sidePanelStatus = runSidePanelLayoutTests(argc, argv);
     if (sidePanelStatus != 0) {
         return sidePanelStatus;
+    }
+    const int voiceCommandStatus = runVoiceCommandTests(argc, argv);
+    if (voiceCommandStatus != 0) {
+        return voiceCommandStatus;
     }
     int status = 0;
     {

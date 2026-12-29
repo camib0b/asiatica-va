@@ -908,6 +908,77 @@ QToolButton#VideoMuteButton[flash="true"] {
   background: #f4f4f5;
 }
 
+/* Voice commands. Text is zinc-950 on white (19.1:1). Borders and the
+   listening dot use zinc-600 / zinc-900 so every state stays at least 3:1. */
+QWidget#VoiceCommandBar QLabel#VoiceStatusLabel,
+QWidget#VoiceCommandBar QLabel#VoiceFeedbackLabel {
+  color: #09090b;
+  font-size: 13px;
+}
+QWidget#VoiceCommandBar QLabel#VoiceStatusLabel[listening="true"] {
+  color: #09090b;
+  font-weight: 600;
+}
+QWidget#VoiceCommandBar QLabel#VoiceStatusLabel[denied="true"],
+QWidget#VoiceCommandBar QLabel#VoiceFeedbackLabel[notUnderstood="true"] {
+  color: #7f1d1d;
+}
+QWidget#VoiceCommandBar QLabel#VoiceFeedbackLabel[heard="true"] {
+  color: #14532d;
+}
+QToolButton#VoiceMicrophoneButton {
+  padding: 4px 10px;
+  min-width: 0px;
+  min-height: 32px;
+  color: #09090b;
+  border: 1px solid #52525b;
+  background: #ffffff;
+}
+QToolButton#VoiceMicrophoneButton:hover {
+  background: #f4f4f5;
+  border-color: #3f3f46;
+}
+QToolButton#VoiceMicrophoneButton:pressed,
+QToolButton#VoiceMicrophoneButton:checked,
+QToolButton#VoiceMicrophoneButton[listening="true"] {
+  background: #18181b;
+  color: #fafafa;
+  border: 1px solid #18181b;
+}
+QToolButton#VoiceMicrophoneButton:disabled {
+  color: #3f3f46;
+  background: #f4f4f5;
+  border: 1px solid #52525b;
+}
+QToolButton#VoiceMicrophoneButton[permissionDenied="true"] {
+  color: #7f1d1d;
+  border: 1px solid #7f1d1d;
+  background: #ffffff;
+}
+QToolButton#VoiceSettingsButton {
+  padding: 4px 10px;
+  min-width: 0px;
+  min-height: 32px;
+  color: #7f1d1d;
+  border: 1px solid #7f1d1d;
+  background: #ffffff;
+}
+QToolButton#VoiceSettingsButton:disabled {
+  color: #3f3f46;
+  background: #f4f4f5;
+  border: 1px solid #52525b;
+}
+QWidget#VoiceListeningIndicator {
+  background: #52525b;
+  border: 1px solid #3f3f46;
+  border-radius: 5px;
+}
+QWidget#VoiceListeningIndicator[listening="true"],
+QWidget#VoiceListeningIndicator[hearing="true"] {
+  background: #166534;
+  border: 1px solid #14532d;
+}
+
 /* Stats team filter – checked state (white chip, dark text for readability) */
 QWidget#StatsTeamFilterRow QToolButton[variant="ghost"]:checked {
   background: #FFFFFF;

@@ -44,6 +44,12 @@
 #include "XmlEventMappingDialog.h"
 
 #include "VideoControlsBar.h"
+#include "../voice/SpeechCommandEngineFactory.h"
+#include "../voice/VoiceCommandBar.h"
+#include "../voice/VoiceCommandController.h"
+#include "../voice/VoiceHostClock.h"
+
+#include <QShortcut>
 
 #include <QLabel>
 #include <QLineEdit>
@@ -204,6 +210,8 @@ WorkWindow::~WorkWindow() {
         exportJobManager_->cancelExportingJobs();
     }
     playbackTemporaryDirectoryController_->releaseForShutdown();
+    if (voiceCommandController_) voiceCommandController_->setVideoOpen(false);
+    if (speechCommandEngine_) speechCommandEngine_->stopListening();
     tagSession_ = nullptr;
     notesController_->setTagSession(nullptr);
     tagsTableController_->setTagSession(nullptr);
@@ -404,6 +412,8 @@ void WorkWindow::applyUiStrings() const {
                                   ? videoPlayer_->controlsBar()->muted()
                                   : false);
     }
+    if (voiceCommandBar_) voiceCommandBar_->applyUiStrings();
+    if (voiceCommandController_) voiceCommandController_->applyUiLanguage();
     if (filterSelectAllAction_) filterSelectAllAction_->setText(AppLocale::trUi("filter.select_all"));
     if (filterSelectNoneAction_) filterSelectNoneAction_->setText(AppLocale::trUi("filter.select_none"));
     if (statsOverlayAction_) statsOverlayAction_->setToolTip(AppLocale::trUi("stats_overlay.tooltip"));
@@ -422,6 +432,8 @@ void WorkWindow::onApplicationLanguageChanged() {
     if (statsOverlay_) statsOverlay_->applyUiStrings();
     if (videoPlayer_ && videoPlayer_->controlsBar()) videoPlayer_->controlsBar()->applyUiStrings();
     if (presentationPanel_) presentationPanel_->applyUiStrings();
+    if (voiceCommandBar_) voiceCommandBar_->applyUiStrings();
+    if (voiceCommandController_) voiceCommandController_->applyUiLanguage();
     syncSidePanelWidthLimits();
     presentationPlaybackController_->updatePresentationStage();
     tagsTableController_->syncFilterMenu();
@@ -654,6 +666,7 @@ void WorkWindow::applyModeChrome() {
     applySidePanelCompressedWidth();
     updateTagToastForMode(isTagging);
     if (videoPlayer_) videoPlayer_->setPresentationDrawingsActive(isPresenting);
+    refreshVoiceCommandAvailability();
 }
 
 void WorkWindow::updatePresentationChromeVisibility(bool isPresenting) {
@@ -912,6 +925,7 @@ void WorkWindow::buildVideoToolbar(QHBoxLayout* topLayout) {
     videoControlsLayout->setContentsMargins(0, 0, 0, 0);
     videoControlsLayout->setSpacing(8);
     videoControlsLayout->addStretch(1);
+    buildVoiceCommandBar(videoControlsLayout);
     buildVideoMuteButton(videoControlsLayout);
     buildVideoSettingsMenu(videoControlsLayout);
     topLayout->addWidget(videoControlsRow, 1);
@@ -929,6 +943,22 @@ void WorkWindow::buildVideoMuteButton(QHBoxLayout* videoControlsLayout) {
     videoMuteButton_->setEnabled(false);
     updateVideoMuteButton(false);
     videoControlsLayout->addWidget(videoMuteButton_, 0, Qt::AlignRight | Qt::AlignVCenter);
+}
+
+void WorkWindow::buildVoiceCommandBar(QHBoxLayout* videoControlsLayout) {
+    speechCommandEngine_ = createSpeechCommandEngine().release();
+    speechCommandEngine_->setParent(this);
+    voiceCommandController_ = new VoiceCommandController(speechCommandEngine_, this, this);
+    voiceCommandBar_ = new VoiceCommandBar(voiceCommandController_, this);
+    videoControlsLayout->addWidget(voiceCommandBar_, 0, Qt::AlignRight | Qt::AlignVCenter);
+
+    voiceMicrophoneShortcut_ =
+        new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V), this);
+    voiceMicrophoneShortcut_->setContext(Qt::ApplicationShortcut);
+    connect(voiceMicrophoneShortcut_, &QShortcut::activated, this, [this]() {
+        if (voiceCommandController_) voiceCommandController_->toggleListening();
+    });
+    refreshVoiceCommandAvailability();
 }
 
 void WorkWindow::buildVideoSettingsMenu(QHBoxLayout* videoControlsLayout) {
@@ -1209,6 +1239,7 @@ void WorkWindow::hideChromeUntilVideoOpens() {
     if (modeTaggingButton_) modeTaggingButton_->hide();
     if (modeAnalyzingButton_) modeAnalyzingButton_->hide();
     if (modePresentingButton_) modePresentingButton_->hide();
+    refreshVoiceCommandAvailability();
 }
 
 void WorkWindow::buildPresentationUi() {
@@ -1305,11 +1336,23 @@ void WorkWindow::wireGameControlsSignals() {
     connect(gameControls_, &GameControls::tagSequenceAdvanced, this, &WorkWindow::showTagSequenceStep);
     connect(gameControls_, &GameControls::tagSequenceDismissed, this, &WorkWindow::dismissTagSequenceToast);
     connect(gameControls_, &GameControls::tagCommitted, this, &WorkWindow::commitTagFromGameControls);
+    connect(gameControls_, &GameControls::tagSequenceAdvanced, this, [this]() {
+        if (voiceCommandController_) voiceCommandController_->refreshVocabulary();
+    });
+    connect(gameControls_, &GameControls::tagSequenceDismissed, this, [this]() {
+        if (voiceCommandController_) voiceCommandController_->refreshVocabulary();
+    });
+    connect(gameControls_, &GameControls::tagCommitted, this, [this]() {
+        if (voiceCommandController_) voiceCommandController_->refreshVocabulary();
+    });
 }
 
 void WorkWindow::rememberCapturedMainEvent(const QString& mainEvent) {
     if (!videoPlayer_) return;
-    capturedMainEvent_ = CapturedMainEvent{mainEvent, videoPlayer_->positionShownForTaggingMs()};
+    const qint64 markMs = pendingVoiceMarkMs_.has_value() ? *pendingVoiceMarkMs_
+                                                         : videoPlayer_->positionShownForTaggingMs();
+    pendingVoiceMarkMs_.reset();
+    capturedMainEvent_ = CapturedMainEvent{mainEvent, markMs};
 }
 
 void WorkWindow::showTagSequenceStep(const QString& shortcutKey, const QString& stepLabel,
@@ -1607,6 +1650,8 @@ void WorkWindow::closeVideoAfterExportCheck() {
     if (gameControls_) gameControls_->setTeamSide(TagSession::TeamSide::Unspecified);
     if (videoPlayer_) videoPlayer_->setControlsVisible(false);
     setVideoMuteButtonEnabled(false);
+    pendingVoiceMarkMs_.reset();
+    refreshVoiceCommandAvailability();
     updateVideoMuteButton(false);
     if (gameControls_) gameControls_->resetGameTimeState();
     if (workOuterSplitter_) workOuterSplitter_->hide();
@@ -1630,6 +1675,117 @@ void WorkWindow::applyVideoCommandAvailability() {
     if (importXmlAction_) importXmlAction_->setEnabled(allowed);
     if (exportXmlAction_) exportXmlAction_->setEnabled(allowed);
     if (presentationPanel_) presentationPanel_->setExportEnabled(allowed);
+    refreshVoiceCommandAvailability();
+}
+
+void WorkWindow::refreshVoiceCommandAvailability() {
+    const bool videoOpen = hasOpenVideo();
+    if (voiceCommandBar_) voiceCommandBar_->setVideoOpen(videoOpen);
+    if (voiceMicrophoneShortcut_) voiceMicrophoneShortcut_->setEnabled(videoOpen);
+    if (voiceCommandController_) voiceCommandController_->refreshVocabulary();
+}
+
+bool WorkWindow::voiceCommandsAreAllowed() const {
+    if (!hasOpenVideo()) return false;
+    if (QApplication::applicationState() != Qt::ApplicationActive) return false;
+    if (QApplication::activeModalWidget() != nullptr) return false;
+    if (TextInputFocus::widgetIsTextInput(QApplication::focusWidget())) return false;
+    return true;
+}
+
+bool WorkWindow::taggingSurfaceIsActive() const {
+    return voiceCommandsAreAllowed() && mode_ == Mode::Tagging && gameControls_ &&
+           gameControls_->isVisible();
+}
+
+bool WorkWindow::playbackSurfaceIsActive() const {
+    return voiceCommandsAreAllowed() && videoPlayer_ && videoPlayer_->hasPlayableMedia();
+}
+
+bool WorkWindow::playbackIsPlaying() const {
+    return videoPlayer_ && videoPlayer_->isPlaying();
+}
+
+qint64 WorkWindow::currentTaggingPositionMs() const {
+    return videoPlayer_ ? videoPlayer_->positionShownForTaggingMs() : 0;
+}
+
+qint64 WorkWindow::currentHostTimeMs() const { return voiceHostTimeMs(); }
+
+void WorkWindow::setPendingVoiceMarkMs(qint64 markMs) { pendingVoiceMarkMs_ = markMs; }
+
+void WorkWindow::clearPendingVoiceMarkMs() { pendingVoiceMarkMs_.reset(); }
+
+EventLabelOverrides::Table WorkWindow::labelOverrides() const {
+    return tagSession_ ? tagSession_->eventLabelOverrides() : EventLabelOverrides::Table{};
+}
+
+bool WorkWindow::followUpFlowIsOpen() const {
+    return gameControls_ && gameControls_->followUpFlowIsOpen();
+}
+
+QStringList WorkWindow::visibleFollowUpCanonicalNames() const {
+    return gameControls_ ? gameControls_->visibleFollowUpCanonicalNames() : QStringList{};
+}
+
+bool WorkWindow::activateMainEvent(EventCatalog::EventId eventId) {
+    return gameControls_ && gameControls_->activateMainEvent(eventId);
+}
+
+bool WorkWindow::activateFollowUp(const QString& canonicalName) {
+    return gameControls_ && gameControls_->activateFollowUp(canonicalName);
+}
+
+bool WorkWindow::activateStartGame() {
+    if (!gameControls_ || !tagSession_) return false;
+    if (tagSession_->quarterPhase() != TagSession::QuarterPhase::NotStarted) return false;
+    return gameControls_->activatePeriodAdvance();
+}
+
+bool WorkWindow::activateNextQuarter() {
+    if (!gameControls_ || !tagSession_) return false;
+    if (tagSession_->quarterPhase() != TagSession::QuarterPhase::QuarterInProgress) return false;
+    return gameControls_->activatePeriodAdvance();
+}
+
+bool WorkWindow::cancelFollowUpFlow() {
+    return gameControls_ && gameControls_->cancelFollowUpFlowFromVoice();
+}
+
+bool WorkWindow::play() {
+    if (!playbackSurfaceIsActive()) return false;
+    videoPlayer_->playWithControlFlash();
+    return true;
+}
+
+bool WorkWindow::pause() {
+    if (!playbackSurfaceIsActive()) return false;
+    videoPlayer_->pauseWithControlFlash();
+    return true;
+}
+
+bool WorkWindow::seekSmallBackward() {
+    if (!playbackSurfaceIsActive()) return false;
+    videoPlayer_->seekSmallBackwardWithControlFlash();
+    return true;
+}
+
+bool WorkWindow::seekSmallForward() {
+    if (!playbackSurfaceIsActive()) return false;
+    videoPlayer_->seekSmallForwardWithControlFlash();
+    return true;
+}
+
+bool WorkWindow::seekBigBackward() {
+    if (!playbackSurfaceIsActive()) return false;
+    videoPlayer_->seekBigBackwardWithControlFlash();
+    return true;
+}
+
+bool WorkWindow::seekBigForward() {
+    if (!playbackSurfaceIsActive()) return false;
+    videoPlayer_->seekBigForwardWithControlFlash();
+    return true;
 }
 
 void WorkWindow::showTeamSetupForVideo(const QString& filePath, const QStringList& sourceVideoPaths) {
@@ -1710,12 +1866,18 @@ void WorkWindow::onGameStartRequested() {
     // Returning here leaves the panel where it is. The panel does not advance
     // until the session emits quarterPhaseChanged.
     if (!videoPlayer_ || !tagSession_) return;
-    tagSession_->startGame(videoPlayer_->positionShownForTaggingMs());
+    const qint64 markMs = pendingVoiceMarkMs_.has_value() ? *pendingVoiceMarkMs_
+                                                         : videoPlayer_->positionShownForTaggingMs();
+    pendingVoiceMarkMs_.reset();
+    tagSession_->startGame(markMs);
 }
 
 void WorkWindow::onNextQuarterRequested() {
     if (!videoPlayer_ || !tagSession_) return;
-    tagSession_->advanceQuarter(videoPlayer_->positionShownForTaggingMs());
+    const qint64 markMs = pendingVoiceMarkMs_.has_value() ? *pendingVoiceMarkMs_
+                                                         : videoPlayer_->positionShownForTaggingMs();
+    pendingVoiceMarkMs_.reset();
+    tagSession_->advanceQuarter(markMs);
 }
 
 void WorkWindow::onGameSetupCancelled() {
@@ -1813,6 +1975,7 @@ void WorkWindow::showPlayerForOpenedVideo(const QString& playbackPath) {
     videoPlayer_->loadVideoFromFile(playbackPath);
     videoPlayer_->setControlsVisible(true);
     setVideoMuteButtonEnabled(true);
+    refreshVoiceCommandAvailability();
 }
 
 void WorkWindow::showWorkChromeForOpenedVideo() {

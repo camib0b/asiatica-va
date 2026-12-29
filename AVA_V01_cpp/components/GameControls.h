@@ -65,6 +65,15 @@ public:
 
   void applyUiLanguage();
 
+  /// Same click path as the matching keyboard shortcut. False when the button
+  /// is hidden, disabled, or the tagging surface cannot take the action.
+  bool activateMainEvent(EventCatalog::EventId eventId);
+  bool activateFollowUp(const QString& canonicalName);
+  bool activatePeriodAdvance();
+  bool cancelFollowUpFlowFromVoice();
+  bool followUpFlowIsOpen() const;
+  QStringList visibleFollowUpCanonicalNames() const;
+
 signals:
   /// Playhead timestamp captured when the user presses a main-event button (before follow-ups).
   void mainEventTimestampCaptured(const QString& mainEvent);

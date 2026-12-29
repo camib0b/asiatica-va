@@ -56,15 +56,21 @@ class PresentationPanel;
 class ExportJobsBar;
 class ModeToggleTrack;
 
+#include "../state/EventLabelOverrides.h"
 #include "../state/TagSession.h"
+#include "../voice/VoiceCommandTarget.h"
 
 namespace Telestration {
 class Session;
 }
 
 class ExplicitStateMachineTest;
+class VoiceCommandController;
+class VoiceCommandBar;
+class SpeechCommandEngine;
+class QShortcut;
 
-class WorkWindow final : public QWidget {
+class WorkWindow final : public QWidget, public VoiceCommandTarget {
   Q_OBJECT
 
 public:
@@ -215,6 +221,7 @@ private:
   void buildModeToggle(QWidget* topRow, QHBoxLayout* topLayout);
   void buildVideoToolbar(QHBoxLayout* topLayout);
   void buildVideoMuteButton(QHBoxLayout* videoControlsLayout);
+  void buildVoiceCommandBar(QHBoxLayout* videoControlsLayout);
   void buildVideoSettingsMenu(QHBoxLayout* videoControlsLayout);
   void buildExportJobsBar(QVBoxLayout* rootLayout);
   void buildTaggingSideColumn();
@@ -269,6 +276,30 @@ private:
   void cycleWorkMode();
   void onVideoPositionChanged(qint64 positionMs);
   void onVideoDurationChanged(qint64 durationMs);
+  void refreshVoiceCommandAvailability();
+
+  bool voiceCommandsAreAllowed() const override;
+  bool taggingSurfaceIsActive() const override;
+  bool playbackSurfaceIsActive() const override;
+  bool playbackIsPlaying() const override;
+  qint64 currentTaggingPositionMs() const override;
+  qint64 currentHostTimeMs() const override;
+  void setPendingVoiceMarkMs(qint64 markMs) override;
+  void clearPendingVoiceMarkMs() override;
+  EventLabelOverrides::Table labelOverrides() const override;
+  bool followUpFlowIsOpen() const override;
+  QStringList visibleFollowUpCanonicalNames() const override;
+  bool activateMainEvent(EventCatalog::EventId eventId) override;
+  bool activateFollowUp(const QString& canonicalName) override;
+  bool activateStartGame() override;
+  bool activateNextQuarter() override;
+  bool cancelFollowUpFlow() override;
+  bool play() override;
+  bool pause() override;
+  bool seekSmallBackward() override;
+  bool seekSmallForward() override;
+  bool seekBigBackward() override;
+  bool seekBigForward() override;
 
   // Mode chrome. setMode and applyModeChrome stay the entry points.
   void updatePresentationChromeVisibility(bool isPresenting);
@@ -392,6 +423,11 @@ private:
 
   // close or swap video files:
   QToolButton* videoMuteButton_ = nullptr;
+  VoiceCommandBar* voiceCommandBar_ = nullptr;
+  VoiceCommandController* voiceCommandController_ = nullptr;
+  SpeechCommandEngine* speechCommandEngine_ = nullptr;
+  QShortcut* voiceMicrophoneShortcut_ = nullptr;
+  std::optional<qint64> pendingVoiceMarkMs_;
   QToolButton* videoMenuButton_ = nullptr;
   QAction* replaceVideoAction_ = nullptr;
   QAction* closeVideoAction_ = nullptr;

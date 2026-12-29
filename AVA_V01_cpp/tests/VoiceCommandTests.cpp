@@ -1,0 +1,504 @@
+#include "AppLocale.h"
+#include "EventCatalog.h"
+#include "FakeSpeechCommandEngine.h"
+#include "GameControls.h"
+#include "SpeechCommandDispatcher.h"
+#include "SpeechCommandMatcher.h"
+#include "SpeechCommandNormalizer.h"
+#include "SpeechCommandVocabulary.h"
+#include "VoiceCommandBar.h"
+#include "VoiceCommandController.h"
+#include "VoiceCommandTarget.h"
+#include "VoiceOnsetClock.h"
+
+#include <QApplication>
+#include <QFile>
+#include <QLabel>
+#include <QSignalSpy>
+#include <QTest>
+#include <QToolButton>
+
+#include <cmath>
+#include <optional>
+
+namespace {
+
+class FakeVoiceCommandTarget final : public VoiceCommandTarget {
+public:
+  bool commandsAllowed = true;
+  bool taggingActive = true;
+  bool playbackActive = true;
+  bool playing = true;
+  bool followUpOpen = false;
+  QStringList followUps;
+  qint64 positionMs = 12000;
+  qint64 hostTimeMs = 1000;
+  std::optional<qint64> pendingMarkMs;
+  EventCatalog::EventId lastMainEvent = EventCatalog::EventId::None;
+  QString lastFollowUp;
+  QString lastAction;
+  qint64 lastDispatchMarkMs = -1;
+  int playCount = 0;
+  int pauseCount = 0;
+  int seekSmallBackCount = 0;
+  int startGameCount = 0;
+  int nextQuarterCount = 0;
+
+  bool voiceCommandsAreAllowed() const override { return commandsAllowed; }
+  bool taggingSurfaceIsActive() const override { return taggingActive; }
+  bool playbackSurfaceIsActive() const override { return playbackActive; }
+  bool playbackIsPlaying() const override { return playing; }
+  qint64 currentTaggingPositionMs() const override { return positionMs; }
+  qint64 currentHostTimeMs() const override { return hostTimeMs; }
+  void setPendingVoiceMarkMs(qint64 markMs) override { pendingMarkMs = markMs; }
+  void clearPendingVoiceMarkMs() override { pendingMarkMs.reset(); }
+  EventLabelOverrides::Table labelOverrides() const override { return {}; }
+  bool followUpFlowIsOpen() const override { return followUpOpen; }
+  QStringList visibleFollowUpCanonicalNames() const override { return followUps; }
+
+  bool activateMainEvent(EventCatalog::EventId eventId) override {
+    lastMainEvent = eventId;
+    lastAction = QStringLiteral("main");
+    lastDispatchMarkMs = pendingMarkMs.value_or(-1);
+    return taggingActive;
+  }
+  bool activateFollowUp(const QString& canonicalName) override {
+    lastFollowUp = canonicalName;
+    lastAction = QStringLiteral("follow");
+    return followUpOpen;
+  }
+  bool activateStartGame() override {
+    ++startGameCount;
+    lastAction = QStringLiteral("start");
+    lastDispatchMarkMs = pendingMarkMs.value_or(-1);
+    return taggingActive;
+  }
+  bool activateNextQuarter() override {
+    ++nextQuarterCount;
+    lastAction = QStringLiteral("quarter");
+    lastDispatchMarkMs = pendingMarkMs.value_or(-1);
+    return taggingActive;
+  }
+  bool cancelFollowUpFlow() override {
+    lastAction = QStringLiteral("cancel");
+    return followUpOpen;
+  }
+  bool play() override {
+    ++playCount;
+    lastAction = QStringLiteral("play");
+    return playbackActive;
+  }
+  bool pause() override {
+    ++pauseCount;
+    lastAction = QStringLiteral("pause");
+    return playbackActive;
+  }
+  bool seekSmallBackward() override {
+    ++seekSmallBackCount;
+    lastAction = QStringLiteral("back");
+    return playbackActive;
+  }
+  bool seekSmallForward() override {
+    lastAction = QStringLiteral("forward");
+    return playbackActive;
+  }
+  bool seekBigBackward() override {
+    lastAction = QStringLiteral("bigback");
+    return playbackActive;
+  }
+  bool seekBigForward() override {
+    lastAction = QStringLiteral("bigforward");
+    return playbackActive;
+  }
+};
+
+SpeechRecognition finalRecognition(const QString& text, double confidence = -1.0) {
+  SpeechRecognition recognition;
+  recognition.text = text;
+  recognition.confidence = confidence;
+  recognition.isFinal = true;
+  return recognition;
+}
+
+SpeechCommandVocabularySnapshot idleVocabulary() {
+  return SpeechCommandVocabulary::buildSnapshot({}, {}, false);
+}
+
+double srgbChannelLuminance(int component) {
+  const double encoded = component / 255.0;
+  if (encoded <= 0.04045) return encoded / 12.92;
+  return std::pow((encoded + 0.055) / 1.055, 2.4);
+}
+
+double contrastRatio(const QColor& first, const QColor& second) {
+  const auto luminance = [](const QColor& color) {
+    return 0.2126 * srgbChannelLuminance(color.red()) + 0.7152 * srgbChannelLuminance(color.green()) +
+           0.0722 * srgbChannelLuminance(color.blue());
+  };
+  const double lighter = std::max(luminance(first), luminance(second));
+  const double darker = std::min(luminance(first), luminance(second));
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+}  // namespace
+
+class VoiceCommandTest : public QObject {
+  Q_OBJECT
+
+private slots:
+  void initTestCase();
+  void normalizeStripsAccentsCaseAndPunctuation();
+  void spanishAndEnglishMainEventsMatch();
+  void synonymsMatchPenaltyCorner();
+  void shortWordsDoNotFuzzyMatchEverydaySpeech();
+  void lowConfidenceDoesNotMatch();
+  void ambiguousMatchDoesNotChooseAnAction();
+  void followUpNamesAreNotVoiceCommandsInV1();
+  void playbackPhrasesMatchPlayAndPauseSeparately();
+  void periodPhrasesStaySeparate();
+  void onsetClockKeepsPausedAndSeekedMarks();
+  void fakeEngineDispatchUsesOnsetMark();
+  void fakeEnginePartialDoesNotDispatch();
+  void fakeEngineLowConfidenceDoesNotDispatch();
+  void taggingWithoutOnsetDoesNotUseRecognitionTime();
+  void dispatcherClearsPendingMarkAfterSuccess();
+  void listeningFailureStopsTheEngine();
+  void illegalListeningTransitionIsRejected();
+  void gameControlsVoiceClickMatchesKeyboard();
+  void microphoneButtonCursorAndContrast();
+  void feedbackLabelAcceptsLongHeardText();
+};
+
+void VoiceCommandTest::initTestCase() {
+  QFile themeFile(QStringLiteral(AVA_THEME_QSS_PATH));
+  QVERIFY(themeFile.open(QIODevice::ReadOnly | QIODevice::Text));
+  qApp->setStyleSheet(QString::fromUtf8(themeFile.readAll()));
+}
+
+void VoiceCommandTest::normalizeStripsAccentsCaseAndPunctuation() {
+  QCOMPARE(SpeechCommandNormalizer::normalize(QStringLiteral("Córner Corto")),
+           QStringLiteral("corner corto"));
+  QCOMPARE(SpeechCommandNormalizer::normalize(QStringLiteral("  PENAL. ")), QStringLiteral("penal"));
+  QCOMPARE(SpeechCommandNormalizer::normalize(QStringLiteral("Ingreso área")),
+           QStringLiteral("ingreso area"));
+  QCOMPARE(SpeechCommandNormalizer::normalize(QStringLiteral("S.O.")), QStringLiteral("s o"));
+  QCOMPARE(SpeechCommandNormalizer::normalize(QStringLiteral("¡Gol!")), QStringLiteral("gol"));
+  QCOMPARE(SpeechCommandNormalizer::normalize(QStringLiteral("¿Pausa?")), QStringLiteral("pausa"));
+}
+
+void VoiceCommandTest::spanishAndEnglishMainEventsMatch() {
+  const SpeechCommandVocabularySnapshot vocabulary = idleVocabulary();
+  const SpeechCommandMatch spanish =
+      SpeechCommandMatcher::match(finalRecognition(QStringLiteral("Gol")), vocabulary);
+  QCOMPARE(spanish.status, SpeechMatchStatus::Matched);
+  QCOMPARE(spanish.eventId, EventCatalog::EventId::Goal);
+
+  const SpeechCommandMatch english =
+      SpeechCommandMatcher::match(finalRecognition(QStringLiteral("SHOT")), vocabulary);
+  QCOMPARE(english.status, SpeechMatchStatus::Matched);
+  QCOMPARE(english.eventId, EventCatalog::EventId::Shot);
+
+  const SpeechCommandMatch accented =
+      SpeechCommandMatcher::match(finalRecognition(QStringLiteral("pérdida")), vocabulary);
+  QCOMPARE(accented.status, SpeechMatchStatus::Matched);
+  QCOMPARE(accented.eventId, EventCatalog::EventId::Turnover);
+}
+
+void VoiceCommandTest::synonymsMatchPenaltyCorner() {
+  const SpeechCommandVocabularySnapshot vocabulary = idleVocabulary();
+  const SpeechCommandMatch corto =
+      SpeechCommandMatcher::match(finalRecognition(QStringLiteral("corner corto")), vocabulary);
+  QCOMPARE(corto.status, SpeechMatchStatus::Matched);
+  QCOMPARE(corto.eventId, EventCatalog::EventId::PenaltyCorner);
+
+  const SpeechCommandMatch missedHearing =
+      SpeechCommandMatcher::match(finalRecognition(QStringLiteral("cortoo")), vocabulary);
+  QCOMPARE(missedHearing.status, SpeechMatchStatus::Matched);
+  QCOMPARE(missedHearing.eventId, EventCatalog::EventId::PenaltyCorner);
+}
+
+void VoiceCommandTest::shortWordsDoNotFuzzyMatchEverydaySpeech() {
+  const SpeechCommandVocabularySnapshot vocabulary = idleVocabulary();
+  QCOMPARE(SpeechCommandMatcher::match(finalRecognition(QStringLiteral("PC")), vocabulary).eventId,
+           EventCatalog::EventId::PenaltyCorner);
+  QCOMPARE(SpeechCommandMatcher::match(finalRecognition(QStringLiteral("PS")), vocabulary).eventId,
+           EventCatalog::EventId::PenaltyStroke);
+  QCOMPARE(SpeechCommandMatcher::match(finalRecognition(QStringLiteral("cara")), vocabulary).status,
+           SpeechMatchStatus::NotUnderstood);
+  QCOMPARE(SpeechCommandMatcher::match(finalRecognition(QStringLiteral("paso")), vocabulary).status,
+           SpeechMatchStatus::NotUnderstood);
+  QCOMPARE(SpeechCommandMatcher::match(finalRecognition(QStringLiteral("tira")), vocabulary).status,
+           SpeechMatchStatus::NotUnderstood);
+  QCOMPARE(SpeechCommandMatcher::match(finalRecognition(QStringLiteral("falta")), vocabulary).status,
+           SpeechMatchStatus::NotUnderstood);
+}
+
+void VoiceCommandTest::lowConfidenceDoesNotMatch() {
+  const SpeechCommandMatch match =
+      SpeechCommandMatcher::match(finalRecognition(QStringLiteral("Gol"), 0.10), idleVocabulary());
+  QCOMPARE(match.status, SpeechMatchStatus::LowConfidence);
+}
+
+void VoiceCommandTest::ambiguousMatchDoesNotChooseAnAction() {
+  SpeechCommandVocabularySnapshot vocabulary;
+  SpeechCommandVocabularySnapshot::Phrase goal;
+  goal.normalized = QStringLiteral("gol");
+  goal.display = QStringLiteral("Gol");
+  goal.kind = SpeechCommandKind::MainEvent;
+  goal.eventId = EventCatalog::EventId::Goal;
+  SpeechCommandVocabularySnapshot::Phrase followUpGoal = goal;
+  followUpGoal.kind = SpeechCommandKind::FollowUp;
+  followUpGoal.followUpCanonicalName = QStringLiteral("Goal");
+  vocabulary.phrases = {goal, followUpGoal};
+
+  const SpeechCommandMatch match =
+      SpeechCommandMatcher::match(finalRecognition(QStringLiteral("Gol")), vocabulary);
+  QCOMPARE(match.status, SpeechMatchStatus::Ambiguous);
+}
+
+void VoiceCommandTest::followUpNamesAreNotVoiceCommandsInV1() {
+  const SpeechCommandMatch idle =
+      SpeechCommandMatcher::match(finalRecognition(QStringLiteral("Al arco")), idleVocabulary());
+  QCOMPARE(idle.status, SpeechMatchStatus::NotUnderstood);
+
+  const SpeechCommandVocabularySnapshot open = SpeechCommandVocabulary::buildSnapshot(
+      {}, {QStringLiteral("Goal"), QStringLiteral("On target")}, true);
+  const SpeechCommandMatch goal =
+      SpeechCommandMatcher::match(finalRecognition(QStringLiteral("Gol")), open);
+  QCOMPARE(goal.status, SpeechMatchStatus::Matched);
+  QCOMPARE(goal.kind, SpeechCommandKind::MainEvent);
+  QCOMPARE(goal.eventId, EventCatalog::EventId::Goal);
+
+  const SpeechCommandMatch followUp =
+      SpeechCommandMatcher::match(finalRecognition(QStringLiteral("al arco")), open);
+  QCOMPARE(followUp.status, SpeechMatchStatus::NotUnderstood);
+}
+
+void VoiceCommandTest::playbackPhrasesMatchPlayAndPauseSeparately() {
+  const SpeechCommandVocabularySnapshot vocabulary = idleVocabulary();
+  QCOMPARE(SpeechCommandMatcher::match(finalRecognition(QStringLiteral("pausa")), vocabulary).kind,
+           SpeechCommandKind::Pause);
+  QCOMPARE(SpeechCommandMatcher::match(finalRecognition(QStringLiteral("reproducir")), vocabulary).kind,
+           SpeechCommandKind::Play);
+  QCOMPARE(SpeechCommandMatcher::match(finalRecognition(QStringLiteral("atrás")), vocabulary).kind,
+           SpeechCommandKind::SeekSmallBackward);
+  QCOMPARE(
+      SpeechCommandMatcher::match(finalRecognition(QStringLiteral("jump forward")), vocabulary).kind,
+      SpeechCommandKind::SeekBigForward);
+}
+
+void VoiceCommandTest::periodPhrasesStaySeparate() {
+  const SpeechCommandVocabularySnapshot vocabulary = idleVocabulary();
+  QCOMPARE(SpeechCommandMatcher::match(finalRecognition(QStringLiteral("iniciar partido")), vocabulary)
+               .kind,
+           SpeechCommandKind::StartGame);
+  QCOMPARE(
+      SpeechCommandMatcher::match(finalRecognition(QStringLiteral("siguiente cuarto")), vocabulary)
+          .kind,
+      SpeechCommandKind::NextQuarter);
+  QCOMPARE(SpeechCommandMatcher::match(finalRecognition(QStringLiteral("start")), vocabulary).status,
+           SpeechMatchStatus::NotUnderstood);
+}
+
+void VoiceCommandTest::onsetClockKeepsPausedAndSeekedMarks() {
+  VoiceOnsetClock clock;
+  clock.recordSample(1000, 15000, true);
+  QCOMPARE(clock.videoPositionAt(1000, 0), 15000);
+  QCOMPARE(clock.videoPositionAt(1200, 0), 15200);
+
+  clock.recordSample(1300, 15200, false);
+  QCOMPARE(clock.videoPositionAt(1800, 0), 15200);
+
+  clock.recordSample(1900, 4000, false);
+  QCOMPARE(clock.videoPositionAt(2000, 0), 4000);
+}
+
+void VoiceCommandTest::fakeEngineDispatchUsesOnsetMark() {
+  FakeSpeechCommandEngine engine;
+  FakeVoiceCommandTarget target;
+  VoiceCommandController controller(&engine, &target);
+  controller.setVideoOpen(true);
+  controller.toggleListening();
+  QCOMPARE(controller.state(), VoiceCommandController::State::Listening);
+
+  target.hostTimeMs = 1000;
+  target.positionMs = 15000;
+  engine.emitSpeechOnset(1000);
+  target.hostTimeMs = 1800;
+  target.positionMs = 19000;
+  target.playing = false;
+  engine.emitFinal(QStringLiteral("Gol"));
+
+  QCOMPARE(target.lastMainEvent, EventCatalog::EventId::Goal);
+  QCOMPARE(target.lastDispatchMarkMs, 15000);
+  QVERIFY(!target.pendingMarkMs.has_value());
+}
+
+void VoiceCommandTest::fakeEnginePartialDoesNotDispatch() {
+  FakeSpeechCommandEngine engine;
+  FakeVoiceCommandTarget target;
+  VoiceCommandController controller(&engine, &target);
+  controller.setVideoOpen(true);
+  controller.toggleListening();
+  engine.emitSpeechOnset(target.hostTimeMs);
+  engine.emitPartial(QStringLiteral("Gol"));
+  QCOMPARE(target.lastMainEvent, EventCatalog::EventId::None);
+  QCOMPARE(controller.state(), VoiceCommandController::State::Hearing);
+}
+
+void VoiceCommandTest::taggingWithoutOnsetDoesNotUseRecognitionTime() {
+  FakeSpeechCommandEngine engine;
+  FakeVoiceCommandTarget target;
+  VoiceCommandController controller(&engine, &target);
+  controller.setVideoOpen(true);
+  controller.toggleListening();
+  target.positionMs = 22000;
+  engine.emitFinal(QStringLiteral("Gol"));
+  QCOMPARE(target.lastMainEvent, EventCatalog::EventId::None);
+  QVERIFY(!target.pendingMarkMs.has_value());
+}
+
+void VoiceCommandTest::fakeEngineLowConfidenceDoesNotDispatch() {
+  FakeSpeechCommandEngine engine;
+  FakeVoiceCommandTarget target;
+  VoiceCommandController controller(&engine, &target);
+  controller.setVideoOpen(true);
+  controller.toggleListening();
+  engine.emitSpeechOnset(target.hostTimeMs);
+  engine.emitFinal(QStringLiteral("Gol"), 0.05);
+  QCOMPARE(target.lastMainEvent, EventCatalog::EventId::None);
+  QCOMPARE(controller.lastMatchStatus(), SpeechMatchStatus::LowConfidence);
+}
+
+void VoiceCommandTest::dispatcherClearsPendingMarkAfterSuccess() {
+  FakeVoiceCommandTarget target;
+  SpeechCommandMatch match;
+  match.status = SpeechMatchStatus::Matched;
+  match.kind = SpeechCommandKind::MainEvent;
+  match.eventId = EventCatalog::EventId::Goal;
+  match.actionLabel = QStringLiteral("Gol");
+  const SpeechDispatchResult result = SpeechCommandDispatcher::dispatch(match, &target, 15000, true);
+  QVERIFY(result.performed);
+  QCOMPARE(target.lastDispatchMarkMs, 15000);
+  QVERIFY(!target.pendingMarkMs.has_value());
+}
+
+void VoiceCommandTest::listeningFailureStopsTheEngine() {
+  FakeSpeechCommandEngine engine;
+  FakeVoiceCommandTarget target;
+  VoiceCommandController controller(&engine, &target);
+  controller.setVideoOpen(true);
+  controller.toggleListening();
+  QVERIFY(engine.isListening());
+  engine.emitFailure(QStringLiteral("recognizer stopped"));
+  QCOMPARE(controller.state(), VoiceCommandController::State::Failed);
+  QVERIFY(!engine.isListening());
+}
+
+void VoiceCommandTest::illegalListeningTransitionIsRejected() {
+  QVERIFY(!VoiceCommandController::isAllowedTransition(VoiceCommandController::State::Unavailable,
+                                                       VoiceCommandController::State::Listening));
+  QVERIFY(!VoiceCommandController::isAllowedTransition(VoiceCommandController::State::Idle,
+                                                       VoiceCommandController::State::Hearing));
+  QVERIFY(VoiceCommandController::isAllowedTransition(VoiceCommandController::State::Listening,
+                                                      VoiceCommandController::State::Hearing));
+}
+
+void VoiceCommandTest::gameControlsVoiceClickMatchesKeyboard() {
+  GameControls controls;
+  controls.setTeamSide(TagSession::TeamSide::Home);
+  controls.resize(320, 640);
+  controls.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&controls));
+
+  QSignalSpy captured(&controls, &GameControls::mainEventTimestampCaptured);
+  QTest::keyClick(&controls, Qt::Key_F);
+  QCOMPARE(captured.count(), 1);
+  QTest::keyClick(&controls, Qt::Key_Escape);
+
+  captured.clear();
+  QVERIFY(controls.activateMainEvent(EventCatalog::EventId::Goal));
+  QCOMPARE(captured.count(), 1);
+  QCOMPARE(captured.at(0).at(0).toString(), QStringLiteral("Goal"));
+}
+
+void VoiceCommandTest::microphoneButtonCursorAndContrast() {
+  FakeSpeechCommandEngine engine;
+  FakeVoiceCommandTarget target;
+  VoiceCommandController controller(&engine, &target);
+  VoiceCommandBar bar(&controller);
+  bar.resize(520, 48);
+  bar.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&bar));
+
+  QToolButton* microphone = bar.microphoneButton();
+  QVERIFY(microphone);
+  QCOMPARE(microphone->cursor().shape(), Qt::ArrowCursor);
+
+  controller.setVideoOpen(true);
+  bar.setVideoOpen(true);
+  QCOMPARE(microphone->cursor().shape(), Qt::PointingHandCursor);
+  QVERIFY(microphone->isEnabled());
+
+  QVERIFY2(contrastRatio(QColor(QStringLiteral("#09090b")), QColor(QStringLiteral("#ffffff"))) >= 4.5,
+           "idle mic text");
+  QVERIFY2(contrastRatio(QColor(QStringLiteral("#52525b")), QColor(QStringLiteral("#ffffff"))) >= 3.0,
+           "idle mic border");
+
+  controller.toggleListening();
+  QCOMPARE(controller.state(), VoiceCommandController::State::Listening);
+  QVERIFY2(contrastRatio(QColor(QStringLiteral("#fafafa")), QColor(QStringLiteral("#18181b"))) >= 4.5,
+           "listening mic text");
+  QVERIFY2(contrastRatio(QColor(QStringLiteral("#166534")), QColor(QStringLiteral("#ffffff"))) >= 3.0,
+           "listening indicator");
+  QVERIFY2(contrastRatio(QColor(QStringLiteral("#14532d")), QColor(QStringLiteral("#ffffff"))) >= 4.5,
+           "heard feedback");
+  QVERIFY2(contrastRatio(QColor(QStringLiteral("#7f1d1d")), QColor(QStringLiteral("#ffffff"))) >= 4.5,
+           "not understood feedback");
+
+  engine.setPermissionGranted(false);
+  controller.toggleListening();
+  controller.toggleListening();
+  QCOMPARE(controller.state(), VoiceCommandController::State::PermissionDenied);
+  QVERIFY(bar.settingsButton());
+  QVERIFY(bar.settingsButton()->isVisible());
+  QCOMPARE(bar.settingsButton()->cursor().shape(), Qt::PointingHandCursor);
+  QVERIFY2(contrastRatio(QColor(QStringLiteral("#7f1d1d")), QColor(QStringLiteral("#ffffff"))) >= 4.5,
+           "permission denied text");
+
+  controller.setVideoOpen(false);
+  bar.setVideoOpen(false);
+  QCOMPARE(microphone->cursor().shape(), Qt::ArrowCursor);
+  QVERIFY(!microphone->isEnabled());
+  QVERIFY2(contrastRatio(QColor(QStringLiteral("#3f3f46")), QColor(QStringLiteral("#f4f4f5"))) >= 4.5,
+           "disabled mic text");
+}
+
+void VoiceCommandTest::feedbackLabelAcceptsLongHeardText() {
+  FakeSpeechCommandEngine engine;
+  FakeVoiceCommandTarget target;
+  VoiceCommandController controller(&engine, &target);
+  VoiceCommandBar bar(&controller);
+  controller.setVideoOpen(true);
+  bar.setVideoOpen(true);
+  bar.resize(280, 64);
+  bar.show();
+  QVERIFY(QTest::qWaitForWindowExposed(&bar));
+
+  controller.toggleListening();
+  engine.emitSpeechOnset(target.hostTimeMs);
+  engine.emitFinal(QStringLiteral(
+      "esto es una frase larguisima que un entrenador nunca deberia necesitar pero el reconocedor podria devolver igual"));
+  QVERIFY(bar.feedbackLabel());
+  QVERIFY(!bar.feedbackLabel()->text().isEmpty());
+  QVERIFY(!bar.feedbackLabel()->wordWrap());
+  QVERIFY(!bar.feedbackLabel()->toolTip().isEmpty());
+  QVERIFY(bar.height() < 80);
+}
+
+int runVoiceCommandTests(int argc, char** argv) {
+  VoiceCommandTest tests;
+  return QTest::qExec(&tests, argc, argv);
+}
+
+#include "VoiceCommandTests.moc"
