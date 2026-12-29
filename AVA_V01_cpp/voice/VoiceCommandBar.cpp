@@ -104,6 +104,10 @@ bool VoiceCommandBar::eventFilter(QObject* watched, QEvent* event) {
         controller_->endPushToTalk();
       }
       microphonePressStartedListening_ = false;
+      if (mouse->button() == Qt::LeftButton &&
+          !microphoneButton_->rect().contains(mouse->position().toPoint())) {
+        ignoreNextMicrophoneClick_ = false;
+      }
     }
   }
   return QWidget::eventFilter(watched, event);
@@ -143,10 +147,12 @@ void VoiceCommandBar::applyVisualState() {
   const VoiceCommandController::State state =
       controller_ ? controller_->state() : VoiceCommandController::State::Unavailable;
   const bool videoOpen = controller_ && controller_->videoIsOpen();
-  const bool available = state != VoiceCommandController::State::Unavailable;
+  const bool offlineMissing = controller_ && controller_->offlineModelMissing();
+  const bool available = state != VoiceCommandController::State::Unavailable || offlineMissing;
   const bool listening = state == VoiceCommandController::State::Listening ||
                          state == VoiceCommandController::State::Hearing;
   const bool denied = state == VoiceCommandController::State::PermissionDenied;
+  const bool showSettings = denied || (offlineMissing && videoOpen);
 
   if (microphoneButton_) {
     microphoneButton_->ensurePolished();
@@ -164,9 +170,9 @@ void VoiceCommandBar::applyVisualState() {
   if (settingsButton_) {
     settingsButton_->ensurePolished();
     settingsButton_->setMinimumWidth(settingsButton_->sizeHint().width());
-    settingsButton_->setVisible(denied);
-    settingsButton_->setEnabled(denied);
-    if (denied) {
+    settingsButton_->setVisible(showSettings);
+    settingsButton_->setEnabled(showSettings);
+    if (showSettings) {
       Style::usePointingHandCursor(settingsButton_);
     } else {
       settingsButton_->unsetCursor();

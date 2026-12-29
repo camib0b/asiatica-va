@@ -15,14 +15,12 @@ struct Candidate {
 
 bool sameAction(const SpeechCommandVocabularySnapshot::Phrase& left,
                 const SpeechCommandVocabularySnapshot::Phrase& right) {
-  return left.kind == right.kind && left.eventId == right.eventId &&
-         left.followUpCanonicalName == right.followUpCanonicalName;
+  return left.kind == right.kind && left.eventId == right.eventId;
 }
 
 QString actionKey(const SpeechCommandVocabularySnapshot::Phrase& phrase) {
   return QString::number(static_cast<int>(phrase.kind)) + QLatin1Char('|') +
-         QString::number(static_cast<int>(phrase.eventId)) + QLatin1Char('|') +
-         phrase.followUpCanonicalName;
+         QString::number(static_cast<int>(phrase.eventId));
 }
 
 }  // namespace
@@ -38,7 +36,9 @@ SpeechCommandMatch match(const SpeechRecognition& recognition,
     return result;
   }
 
-  if (recognition.confidence >= 0.0 && recognition.confidence < kMinimumAcceptedConfidence) {
+  // Unknown confidence is not a free pass. On-device Apple results that report
+  // 0.0, and engines that omit confidence, both fail this gate.
+  if (recognition.confidence < kMinimumAcceptedConfidence) {
     result.status = SpeechMatchStatus::LowConfidence;
     return result;
   }
@@ -75,7 +75,6 @@ SpeechCommandMatch match(const SpeechRecognition& recognition,
   result.status = SpeechMatchStatus::Matched;
   result.kind = chosen.kind;
   result.eventId = chosen.eventId;
-  result.followUpCanonicalName = chosen.followUpCanonicalName;
   result.actionLabel = chosen.display;
   return result;
 }

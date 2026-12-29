@@ -8,10 +8,9 @@
 enum class SpeechCommandKind {
   None = 0,
   MainEvent,
-  FollowUp,
   StartGame,
   NextQuarter,
-  CancelFollowUp,
+  EndGame,
   Play,
   Pause,
   SeekSmallBackward,
@@ -44,7 +43,6 @@ struct SpeechCommandMatch {
   SpeechMatchStatus status = SpeechMatchStatus::NotUnderstood;
   SpeechCommandKind kind = SpeechCommandKind::None;
   EventCatalog::EventId eventId = EventCatalog::EventId::None;
-  QString followUpCanonicalName;
   QString heardText;
   QString actionLabel;
 };
@@ -57,7 +55,6 @@ struct SpeechCommandVocabularySnapshot {
     QString display;
     SpeechCommandKind kind = SpeechCommandKind::None;
     EventCatalog::EventId eventId = EventCatalog::EventId::None;
-    QString followUpCanonicalName;
   };
 
   QList<Phrase> phrases;

@@ -289,13 +289,10 @@ private:
   void setPendingVoiceMarkMs(qint64 markMs) override;
   void clearPendingVoiceMarkMs() override;
   EventLabelOverrides::Table labelOverrides() const override;
-  bool followUpFlowIsOpen() const override;
-  QStringList visibleFollowUpCanonicalNames() const override;
   bool activateMainEvent(EventCatalog::EventId eventId) override;
-  bool activateFollowUp(const QString& canonicalName) override;
   bool activateStartGame() override;
   bool activateNextQuarter() override;
-  bool cancelFollowUpFlow() override;
+  bool activateEndGame() override;
   bool play() override;
   bool pause() override;
   bool seekSmallBackward() override;

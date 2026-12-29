@@ -23,6 +23,7 @@ public:
   void appendAudio(const AudioPcmFrame& frame) override;
   void beginUtterance() override;
   void finishUtterance() override;
+  void refreshAvailability() override;
 
 private:
   class Private;

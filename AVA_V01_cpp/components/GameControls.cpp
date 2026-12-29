@@ -1076,40 +1076,10 @@ bool GameControls::activateMainEvent(EventCatalog::EventId eventId) {
   return teamSide_ != TagSession::TeamSide::Unspecified;
 }
 
-bool GameControls::activateFollowUp(const QString& canonicalName) {
-  if (!isVisible() || followUpState_.isIdle()) return false;
-  for (QPushButton* button : followUpButtons_) {
-    if (!button) continue;
-    if (button->property("gameEventKey").toString() == canonicalName) {
-      return clickButtonIfReady(button);
-    }
-  }
-  return false;
-}
-
 bool GameControls::activatePeriodAdvance() {
   if (!isVisible()) return false;
   if (displayedQuarter() == DisplayedQuarter::Ended) return false;
   return clickButtonIfReady(periodAdvanceButton_);
-}
-
-bool GameControls::cancelFollowUpFlowFromVoice() {
-  if (!isVisible() || followUpState_.isIdle()) return false;
-  cancelFollowUpFlow();
-  return true;
-}
-
-bool GameControls::followUpFlowIsOpen() const { return !followUpState_.isIdle(); }
-
-QStringList GameControls::visibleFollowUpCanonicalNames() const {
-  QStringList names;
-  names.reserve(followUpButtons_.size());
-  for (const QPushButton* button : followUpButtons_) {
-    if (!button || !button->isVisible()) continue;
-    const QString canonicalName = button->property("gameEventKey").toString();
-    if (!canonicalName.isEmpty()) names.append(canonicalName);
-  }
-  return names;
 }
 
 bool GameControls::handleApplicationShortcut(QKeyEvent* event) {

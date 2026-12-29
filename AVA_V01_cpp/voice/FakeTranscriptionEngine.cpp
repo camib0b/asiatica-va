@@ -46,7 +46,10 @@ void FakeTranscriptionEngine::setAvailable(bool available) {
 
 void FakeTranscriptionEngine::setPermissionGranted(bool granted) { permissionGranted_ = granted; }
 
-void FakeTranscriptionEngine::setOfflineModelMissing(bool missing) { offlineModelMissing_ = missing; }
+void FakeTranscriptionEngine::setOfflineModelMissing(bool missing) {
+  offlineModelMissing_ = missing;
+  emit availabilityChanged();
+}
 
 void FakeTranscriptionEngine::emitPartial(const QString& text) { emit partialText(text); }
 
@@ -56,4 +59,10 @@ void FakeTranscriptionEngine::emitFinal(const QString& text, double confidence) 
   recognition.confidence = confidence;
   recognition.isFinal = true;
   emit recognitionFinished(recognition);
+}
+
+void FakeTranscriptionEngine::emitAbandoned() { emit utteranceAbandoned(); }
+
+void FakeTranscriptionEngine::emitFailure(const QString& message) {
+  emit transcriptionFailed(SpeechEngineError::Unavailable, message);
 }

@@ -34,6 +34,8 @@ VoiceCommandController::VoiceCommandController(SpeechCommandEngine* engine, Voic
   connect(engine_, &SpeechCommandEngine::partialText, this, &VoiceCommandController::handlePartialText);
   connect(engine_, &SpeechCommandEngine::recognitionFinished, this,
           &VoiceCommandController::handleRecognitionFinished);
+  connect(engine_, &SpeechCommandEngine::utteranceAbandoned, this,
+          &VoiceCommandController::handleUtteranceAbandoned);
   connect(engine_, &SpeechCommandEngine::listeningFailed, this,
           &VoiceCommandController::handleListeningFailed);
   connect(engine_, &SpeechCommandEngine::listeningStopped, this,
@@ -43,9 +45,11 @@ VoiceCommandController::VoiceCommandController(SpeechCommandEngine* engine, Voic
     if (!engine_->isAvailable() && state_ != State::Unavailable) {
       stopEngine();
       state_ = State::Unavailable;
+      if (videoIsOpen_) showUnavailableFeedback();
       emit stateChanged();
     } else if (engine_->isAvailable() && state_ == State::Unavailable) {
       state_ = State::Idle;
+      if (videoIsOpen_) setFeedback(QString(), VoiceFeedbackKind::None);
       emit stateChanged();
     }
   });
@@ -93,13 +97,20 @@ void VoiceCommandController::setVideoOpen(bool videoIsOpen) {
     }
     setFeedback(QString(), VoiceFeedbackKind::None);
   } else if (state_ == State::Unavailable) {
-    setFeedback(AppLocale::trUi("voice.unavailable"), VoiceFeedbackKind::Unavailable);
+    showUnavailableFeedback();
   }
   emit stateChanged();
 }
 
 void VoiceCommandController::toggleListening() {
-  if (state_ == State::Unavailable || !videoIsOpen_ || !engine_) return;
+  if (!videoIsOpen_ || !engine_) return;
+  if (state_ == State::Unavailable) {
+    recheckAvailability();
+    if (state_ == State::Unavailable) {
+      showUnavailableFeedback();
+      return;
+    }
+  }
   if (state_ == State::Listening || state_ == State::Hearing || state_ == State::AwaitingPermission) {
     stopEngine();
     transitionTo(State::Idle);
@@ -120,6 +131,10 @@ void VoiceCommandController::beginPushToTalk() {
   }
   pushToTalkActive_ = true;
   toggleListening();
+  if (state_ != State::AwaitingPermission && state_ != State::Listening &&
+      state_ != State::Hearing) {
+    pushToTalkActive_ = false;
+  }
 }
 
 void VoiceCommandController::endPushToTalk() {
@@ -157,6 +172,39 @@ void VoiceCommandController::applyUiLanguage() {
 
 void VoiceCommandController::openPrivacySettings() {
   if (engine_) engine_->openPrivacySettings();
+}
+
+bool VoiceCommandController::offlineModelMissing() const {
+  return engine_ && engine_->offlineModelMissing();
+}
+
+void VoiceCommandController::recheckAvailability() {
+  if (!engine_) return;
+  engine_->refreshAvailability();
+  if (engine_->isAvailable()) {
+    if (state_ == State::Unavailable) {
+      transitionTo(State::Idle);
+      if (videoIsOpen_) setFeedback(QString(), VoiceFeedbackKind::None);
+    } else if (state_ == State::Failed && videoIsOpen_) {
+      transitionTo(State::Idle);
+      setFeedback(AppLocale::trUi("voice.idle"), VoiceFeedbackKind::Idle);
+    }
+    return;
+  }
+  if (videoIsOpen_ && (state_ == State::Unavailable || state_ == State::Failed ||
+                       state_ == State::Idle)) {
+    if (state_ != State::Unavailable && state_ != State::Failed) {
+      stopEngine();
+      transitionTo(State::Unavailable);
+    }
+    showUnavailableFeedback();
+  }
+}
+
+void VoiceCommandController::showUnavailableFeedback() {
+  setFeedback(offlineModelMissing() ? AppLocale::trUi("voice.offline_model_missing")
+                                    : AppLocale::trUi("voice.unavailable"),
+              VoiceFeedbackKind::Unavailable);
 }
 
 void VoiceCommandController::handlePermissionFinished(bool granted, const QString& errorMessage) {
@@ -199,7 +247,7 @@ void VoiceCommandController::startEngineIfReady() {
   engine_->startListening();
   if (!engine_->isListening()) {
     transitionTo(State::Failed);
-    setFeedback(AppLocale::trUi("voice.unavailable"), VoiceFeedbackKind::Unavailable);
+    showUnavailableFeedback();
     return;
   }
   onsetSampleTimer_.start();
@@ -278,6 +326,17 @@ void VoiceCommandController::handleRecognitionFinished(int utteranceId,
   }
 }
 
+void VoiceCommandController::handleUtteranceAbandoned(int utteranceId) {
+  if (state_ != State::Listening && state_ != State::Hearing) return;
+  onsetMarkByUtterance_.remove(utteranceId);
+  if (activeUtteranceId_ == utteranceId) activeUtteranceId_.reset();
+  if (target_) target_->clearPendingVoiceMarkMs();
+  if (state_ == State::Hearing && !activeUtteranceId_.has_value()) {
+    transitionTo(State::Listening);
+    setFeedback(AppLocale::trUi("voice.listening"), VoiceFeedbackKind::Listening);
+  }
+}
+
 void VoiceCommandController::handleListeningFailed(const QString& errorMessage) {
   onsetSampleTimer_.stop();
   onsetMarkByUtterance_.clear();
@@ -309,10 +368,7 @@ void VoiceCommandController::setFeedback(const QString& text, VoiceFeedbackKind 
 SpeechCommandVocabularySnapshot VoiceCommandController::currentVocabulary() const {
   const EventLabelOverrides::Table overrides =
       target_ ? target_->labelOverrides() : EventLabelOverrides::Table{};
-  const bool followUpOpen = target_ && target_->followUpFlowIsOpen();
-  const QStringList followUps =
-      target_ ? target_->visibleFollowUpCanonicalNames() : QStringList{};
-  return SpeechCommandVocabulary::buildSnapshot(overrides, followUps, followUpOpen);
+  return SpeechCommandVocabulary::buildSnapshot(overrides);
 }
 
 QString VoiceCommandController::feedbackForMatch(const SpeechCommandMatch& match,

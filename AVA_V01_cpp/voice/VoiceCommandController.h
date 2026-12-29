@@ -47,6 +47,8 @@ public:
   void refreshVocabulary();
   void applyUiLanguage();
   void openPrivacySettings();
+  void recheckAvailability();
+  bool offlineModelMissing() const;
 
   static bool isAllowedTransition(State from, State to);
 
@@ -60,7 +62,9 @@ private:
   void handleSpeechOnset(int utteranceId, qint64 audioHostTimeMs);
   void handlePartialText(int utteranceId, const QString& text);
   void handleRecognitionFinished(int utteranceId, const SpeechRecognition& recognition);
+  void handleUtteranceAbandoned(int utteranceId);
   void handleListeningFailed(const QString& errorMessage);
+  void showUnavailableFeedback();
   void handleListeningStopped();
   void startEngineIfReady();
   void stopEngine();

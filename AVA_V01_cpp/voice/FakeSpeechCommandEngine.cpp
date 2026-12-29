@@ -2,7 +2,11 @@
 
 FakeSpeechCommandEngine::FakeSpeechCommandEngine(QObject* parent) : SpeechCommandEngine(parent) {}
 
-bool FakeSpeechCommandEngine::isAvailable() const { return available_; }
+bool FakeSpeechCommandEngine::isAvailable() const { return available_ && !offlineModelMissing_; }
+
+bool FakeSpeechCommandEngine::offlineModelMissing() const { return offlineModelMissing_; }
+
+void FakeSpeechCommandEngine::refreshAvailability() { emit availabilityChanged(); }
 
 bool FakeSpeechCommandEngine::isListening() const { return listening_; }
 
@@ -43,6 +47,11 @@ void FakeSpeechCommandEngine::setAvailable(bool available) {
   emit availabilityChanged();
 }
 
+void FakeSpeechCommandEngine::setOfflineModelMissing(bool missing) {
+  offlineModelMissing_ = missing;
+  emit availabilityChanged();
+}
+
 void FakeSpeechCommandEngine::setPermissionGranted(bool granted) { permissionGranted_ = granted; }
 
 void FakeSpeechCommandEngine::emitSpeechOnset(qint64 audioHostTimeMs) {
@@ -62,6 +71,11 @@ void FakeSpeechCommandEngine::emitFinal(const QString& text, double confidence) 
   recognition.confidence = confidence;
   recognition.isFinal = true;
   emit recognitionFinished(currentUtteranceId_, recognition);
+}
+
+void FakeSpeechCommandEngine::emitAbandoned() {
+  if (currentUtteranceId_ == 0) return;
+  emit utteranceAbandoned(currentUtteranceId_);
 }
 
 void FakeSpeechCommandEngine::emitFailure(const QString& message) { emit listeningFailed(message); }

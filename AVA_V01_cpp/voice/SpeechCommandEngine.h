@@ -25,6 +25,10 @@ public:
 
   /// False when this build or this Mac cannot run the engine offline.
   virtual bool isAvailable() const = 0;
+  /// True when the engine is installed but the offline es-CL pack is missing.
+  virtual bool offlineModelMissing() const { return false; }
+  /// Re-read on-device availability after the coach may have installed a pack.
+  virtual void refreshAvailability() {}
   virtual bool isListening() const = 0;
 
   /// Phrases the recognizer should prefer. Derived from the command vocabulary.
@@ -49,6 +53,8 @@ signals:
   void speechOnset(int utteranceId, qint64 audioHostTimeMs);
   void partialText(int utteranceId, const QString& text);
   void recognitionFinished(int utteranceId, const SpeechRecognition& recognition);
+  /// The recognizer dropped this utterance without a final transcript.
+  void utteranceAbandoned(int utteranceId);
   void listeningFailed(const QString& errorMessage);
   void listeningStopped();
 };

@@ -104,6 +104,7 @@ void setToolButtonFlashState(QToolButton* button, bool flashing) {
 #include <QSizePolicy>
 #include <QHBoxLayout>
 #include <QApplication>
+#include <QGuiApplication>
 #include <QDebug>
 #include <QAbstractSpinBox>
 #include <QChildEvent>
@@ -1334,15 +1335,6 @@ void WorkWindow::wireGameControlsSignals() {
     connect(gameControls_, &GameControls::tagSequenceAdvanced, this, &WorkWindow::showTagSequenceStep);
     connect(gameControls_, &GameControls::tagSequenceDismissed, this, &WorkWindow::dismissTagSequenceToast);
     connect(gameControls_, &GameControls::tagCommitted, this, &WorkWindow::commitTagFromGameControls);
-    connect(gameControls_, &GameControls::tagSequenceAdvanced, this, [this]() {
-        if (voiceCommandController_) voiceCommandController_->refreshVocabulary();
-    });
-    connect(gameControls_, &GameControls::tagSequenceDismissed, this, [this]() {
-        if (voiceCommandController_) voiceCommandController_->refreshVocabulary();
-    });
-    connect(gameControls_, &GameControls::tagCommitted, this, [this]() {
-        if (voiceCommandController_) voiceCommandController_->refreshVocabulary();
-    });
 }
 
 void WorkWindow::rememberCapturedMainEvent(const QString& mainEvent) {
@@ -1503,6 +1495,12 @@ void WorkWindow::installTagEditShortcuts() {
 void WorkWindow::wireApplicationFocusSignals() {
     if (QApplication* application = qobject_cast<QApplication*>(QApplication::instance())) {
         connect(application, &QApplication::focusChanged, this, &WorkWindow::onApplicationFocusWidgetChanged);
+        connect(application, &QGuiApplication::applicationStateChanged, this,
+                [this](Qt::ApplicationState state) {
+                    if (state == Qt::ApplicationActive && voiceCommandController_) {
+                        voiceCommandController_->recheckAvailability();
+                    }
+                });
     }
     refreshPlaybackShortcutFocusGate();
 }
@@ -1717,20 +1715,8 @@ EventLabelOverrides::Table WorkWindow::labelOverrides() const {
     return tagSession_ ? tagSession_->eventLabelOverrides() : EventLabelOverrides::Table{};
 }
 
-bool WorkWindow::followUpFlowIsOpen() const {
-    return gameControls_ && gameControls_->followUpFlowIsOpen();
-}
-
-QStringList WorkWindow::visibleFollowUpCanonicalNames() const {
-    return gameControls_ ? gameControls_->visibleFollowUpCanonicalNames() : QStringList{};
-}
-
 bool WorkWindow::activateMainEvent(EventCatalog::EventId eventId) {
     return gameControls_ && gameControls_->activateMainEvent(eventId);
-}
-
-bool WorkWindow::activateFollowUp(const QString& canonicalName) {
-    return gameControls_ && gameControls_->activateFollowUp(canonicalName);
 }
 
 bool WorkWindow::activateStartGame() {
@@ -1745,8 +1731,11 @@ bool WorkWindow::activateNextQuarter() {
     return gameControls_->activatePeriodAdvance();
 }
 
-bool WorkWindow::cancelFollowUpFlow() {
-    return gameControls_ && gameControls_->cancelFollowUpFlowFromVoice();
+bool WorkWindow::activateEndGame() {
+    if (!gameControls_ || !tagSession_) return false;
+    if (tagSession_->quarterPhase() != TagSession::QuarterPhase::QuarterInProgress) return false;
+    if (tagSession_->currentQuarterIndex() != 3) return false;
+    return gameControls_->activatePeriodAdvance();
 }
 
 bool WorkWindow::play() {
@@ -2339,7 +2328,7 @@ bool WorkWindow::handleVoiceShortcutEvent(QEvent* event) {
     if (event->type() == QEvent::KeyPress) {
         if (!isVoiceKey || !chordHeld) return false;
         if (keyEvent->isAutoRepeat()) return voiceShortcutGestureActive_;
-        if (!hasOpenVideo()) return false;
+        if (!hasOpenVideo() || !voiceCommandsAreAllowed()) return false;
         voiceShortcutGestureActive_ = true;
         voiceShortcutPressTimer_.start();
         const VoiceCommandController::State state = voiceCommandController_->state();
@@ -2347,10 +2336,8 @@ bool WorkWindow::handleVoiceShortcutEvent(QEvent* event) {
             state == VoiceCommandController::State::Idle ||
             state == VoiceCommandController::State::Failed ||
             state == VoiceCommandController::State::PermissionDenied;
-        if (voiceShortcutStartedListening_ && voiceCommandsAreAllowed()) {
+        if (voiceShortcutStartedListening_) {
             voiceCommandController_->beginPushToTalk();
-        } else {
-            voiceShortcutStartedListening_ = false;
         }
         return true;
     }

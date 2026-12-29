@@ -10,6 +10,8 @@ public:
   explicit FakeSpeechCommandEngine(QObject* parent = nullptr);
 
   bool isAvailable() const override;
+  bool offlineModelMissing() const override;
+  void refreshAvailability() override;
   bool isListening() const override;
   void setContextualPhrases(const QStringList& phrases) override;
   void setRecognitionLanguage(AppLocale::Language language) override;
@@ -18,11 +20,13 @@ public:
   void stopListening() override;
 
   void setAvailable(bool available);
+  void setOfflineModelMissing(bool missing);
   void setPermissionGranted(bool granted);
   void setPermissionErrorMessage(const QString& errorMessage);
   void emitSpeechOnset(qint64 audioHostTimeMs = 0);
   void emitPartial(const QString& text);
-  void emitFinal(const QString& text, double confidence = -1.0);
+  void emitFinal(const QString& text, double confidence = 0.9);
+  void emitAbandoned();
   void emitFailure(const QString& message);
 
   QStringList contextualPhrases() const { return contextualPhrases_; }
@@ -33,6 +37,7 @@ public:
 
 private:
   bool available_ = true;
+  bool offlineModelMissing_ = false;
   bool listening_ = false;
   bool permissionGranted_ = true;
   QString permissionErrorMessage_ = QStringLiteral("denied");

@@ -2,8 +2,11 @@
 
 #include <QElapsedTimer>
 
+#include <mutex>
+
 qint64 voiceHostTimeMs() {
+  static std::once_flag startClock;
   static QElapsedTimer clock;
-  if (!clock.isValid()) clock.start();
+  std::call_once(startClock, []() { clock.start(); });
   return clock.elapsed();
 }

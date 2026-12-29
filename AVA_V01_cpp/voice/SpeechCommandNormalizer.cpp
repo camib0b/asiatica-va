@@ -88,9 +88,24 @@ int levenshteinDistance(const QString& left, const QString& right) {
   return previousRow[static_cast<std::size_t>(rightSize)];
 }
 
+bool containsDigit(const QString& text) {
+  for (const QChar character : text) {
+    if (character.isDigit()) return true;
+  }
+  return false;
+}
+
 bool phrasesMatchTolerantly(const QString& spokenNormalized, const QString& phraseNormalized) {
   if (spokenNormalized.isEmpty() || phraseNormalized.isEmpty()) return false;
   if (spokenNormalized == phraseNormalized) return true;
+
+  // Single-word commands and any phrase that carries a number must match
+  // exactly. One edit turns corto into corta, atras into otras, pausa into
+  // pauta, and 16 yardas into 15 yardas.
+  if (!spokenNormalized.contains(QLatin1Char(' ')) || !phraseNormalized.contains(QLatin1Char(' ')) ||
+      containsDigit(spokenNormalized) || containsDigit(phraseNormalized)) {
+    return false;
+  }
 
   const int phraseLength = phraseNormalized.size();
   // Short hockey words (gol, tiro, pase, card, PC) must be heard exactly.

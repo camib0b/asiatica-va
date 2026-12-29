@@ -28,12 +28,16 @@ public:
   virtual void beginUtterance() = 0;
   /// Capture decided the utterance ended. Apple speech uses this to finish the task.
   virtual void finishUtterance() = 0;
+  /// Re-read on-device availability after the coach may have installed a pack.
+  virtual void refreshAvailability() {}
 
 signals:
   void permissionFinished(bool granted, SpeechEngineError error);
   void availabilityChanged();
   void partialText(const QString& text);
   void recognitionFinished(const SpeechRecognition& recognition);
+  /// Current utterance ended without a usable final transcript. Listening continues.
+  void utteranceAbandoned();
   void transcriptionFailed(SpeechEngineError error, const QString& detail);
   void transcriptionStopped();
 };

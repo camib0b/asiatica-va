@@ -29,6 +29,8 @@ ComposedSpeechCommandEngine::ComposedSpeechCommandEngine(
             &ComposedSpeechCommandEngine::handlePartialText);
     connect(transcription_.get(), &TranscriptionEngine::recognitionFinished, this,
             &ComposedSpeechCommandEngine::handleRecognitionFinished);
+    connect(transcription_.get(), &TranscriptionEngine::utteranceAbandoned, this,
+            &ComposedSpeechCommandEngine::handleUtteranceAbandoned);
     connect(transcription_.get(), &TranscriptionEngine::transcriptionFailed, this,
             &ComposedSpeechCommandEngine::failListening);
   }
@@ -38,6 +40,15 @@ ComposedSpeechCommandEngine::~ComposedSpeechCommandEngine() { stopListening(); }
 
 bool ComposedSpeechCommandEngine::isAvailable() const {
   return capture_ && transcription_ && capture_->isAvailable() && transcription_->isAvailable();
+}
+
+bool ComposedSpeechCommandEngine::offlineModelMissing() const {
+  return capture_ && capture_->isAvailable() && transcription_ && !transcription_->isAvailable();
+}
+
+void ComposedSpeechCommandEngine::refreshAvailability() {
+  if (transcription_) transcription_->refreshAvailability();
+  emit availabilityChanged();
 }
 
 bool ComposedSpeechCommandEngine::isListening() const { return listening_; }
@@ -67,6 +78,7 @@ void ComposedSpeechCommandEngine::startListening() {
     emit listeningFailed(QStringLiteral("offline-model-missing"));
     return;
   }
+  clearUtteranceState();
   transcription_->startTranscription();
   if (!transcription_->isRunning()) {
     emit listeningFailed(QStringLiteral("offline-model-missing"));
@@ -84,13 +96,18 @@ void ComposedSpeechCommandEngine::startListening() {
 void ComposedSpeechCommandEngine::stopListening() {
   const bool wasListening = listening_;
   listening_ = false;
-  activeUtteranceId_ = 0;
+  clearUtteranceState();
   if (capture_ && capture_->isCapturing()) capture_->stopCapture();
   if (transcription_ && transcription_->isRunning()) transcription_->stopTranscription();
   if (wasListening) emit listeningStopped();
 }
 
 void ComposedSpeechCommandEngine::openPrivacySettings() {
+  if (offlineModelMissing()) {
+    const QUrl dictationSettings(
+        QStringLiteral("x-apple.systempreferences:com.apple.Keyboard-Settings.extension"));
+    if (QDesktopServices::openUrl(dictationSettings)) return;
+  }
   const QString pane = lastDeniedPermissionWasSpeech_ ? QStringLiteral("Privacy_SpeechRecognition")
                                                       : QStringLiteral("Privacy_Microphone");
   const QUrl legacySettings(
@@ -142,25 +159,56 @@ void ComposedSpeechCommandEngine::handlePcmFrame(const AudioPcmFrame& frame) {
 
 void ComposedSpeechCommandEngine::handleSpeechOnset(int utteranceId, qint64 audioHostTimeMs) {
   if (!listening_) return;
-  activeUtteranceId_ = utteranceId;
+  openUtteranceId_ = utteranceId;
   if (transcription_) transcription_->beginUtterance();
   emit speechOnset(utteranceId, audioHostTimeMs);
 }
 
 void ComposedSpeechCommandEngine::handleSpeechEnded(int utteranceId) {
   if (!listening_ || !transcription_) return;
-  if (utteranceId != activeUtteranceId_) return;
+  if (utteranceId != openUtteranceId_) return;
+  utterancesAwaitingFinal_.enqueue(utteranceId);
+  openUtteranceId_ = 0;
   transcription_->finishUtterance();
 }
 
 void ComposedSpeechCommandEngine::handlePartialText(const QString& text) {
   if (!listening_) return;
-  emit partialText(activeUtteranceId_, text);
+  const int utteranceId = currentPartialUtteranceId();
+  if (utteranceId == 0) return;
+  emit partialText(utteranceId, text);
 }
 
 void ComposedSpeechCommandEngine::handleRecognitionFinished(const SpeechRecognition& recognition) {
   if (!listening_) return;
-  emit recognitionFinished(activeUtteranceId_, recognition);
+  const int utteranceId = takeFinishedUtteranceId();
+  if (utteranceId == 0) return;
+  emit recognitionFinished(utteranceId, recognition);
+}
+
+void ComposedSpeechCommandEngine::handleUtteranceAbandoned() {
+  if (!listening_) return;
+  const int utteranceId = takeFinishedUtteranceId();
+  if (utteranceId == 0) return;
+  emit utteranceAbandoned(utteranceId);
+}
+
+void ComposedSpeechCommandEngine::clearUtteranceState() {
+  openUtteranceId_ = 0;
+  utterancesAwaitingFinal_.clear();
+}
+
+int ComposedSpeechCommandEngine::takeFinishedUtteranceId() {
+  if (!utterancesAwaitingFinal_.isEmpty()) return utterancesAwaitingFinal_.dequeue();
+  const int utteranceId = openUtteranceId_;
+  openUtteranceId_ = 0;
+  return utteranceId;
+}
+
+int ComposedSpeechCommandEngine::currentPartialUtteranceId() const {
+  if (openUtteranceId_ != 0) return openUtteranceId_;
+  if (!utterancesAwaitingFinal_.isEmpty()) return utterancesAwaitingFinal_.head();
+  return 0;
 }
 
 void ComposedSpeechCommandEngine::failListening(SpeechEngineError error, const QString& detail) {

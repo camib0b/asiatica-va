@@ -23,7 +23,9 @@ public:
   void setPermissionGranted(bool granted);
   void setOfflineModelMissing(bool missing);
   void emitPartial(const QString& text);
-  void emitFinal(const QString& text, double confidence = -1.0);
+  void emitFinal(const QString& text, double confidence = 0.9);
+  void emitAbandoned();
+  void emitFailure(const QString& message);
 
   int appendedFrameCount() const { return appendedFrameCount_; }
   int finishUtteranceCount() const { return finishUtteranceCount_; }

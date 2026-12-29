@@ -19,7 +19,7 @@ private:
 
 bool isTaggingCommand(SpeechCommandKind kind) {
   return kind == SpeechCommandKind::MainEvent || kind == SpeechCommandKind::StartGame ||
-         kind == SpeechCommandKind::NextQuarter;
+         kind == SpeechCommandKind::NextQuarter || kind == SpeechCommandKind::EndGame;
 }
 
 bool isPlaybackCommand(SpeechCommandKind kind) {
@@ -31,7 +31,7 @@ bool isPlaybackCommand(SpeechCommandKind kind) {
 
 bool needsOnsetMark(SpeechCommandKind kind) {
   return kind == SpeechCommandKind::MainEvent || kind == SpeechCommandKind::StartGame ||
-         kind == SpeechCommandKind::NextQuarter;
+         kind == SpeechCommandKind::NextQuarter || kind == SpeechCommandKind::EndGame;
 }
 
 }  // namespace
@@ -58,17 +58,14 @@ SpeechDispatchResult dispatch(const SpeechCommandMatch& match, VoiceCommandTarge
     case SpeechCommandKind::MainEvent:
       result.performed = target->activateMainEvent(match.eventId);
       break;
-    case SpeechCommandKind::FollowUp:
-      result.performed = target->activateFollowUp(match.followUpCanonicalName);
-      break;
     case SpeechCommandKind::StartGame:
       result.performed = target->activateStartGame();
       break;
     case SpeechCommandKind::NextQuarter:
       result.performed = target->activateNextQuarter();
       break;
-    case SpeechCommandKind::CancelFollowUp:
-      result.performed = target->cancelFollowUpFlow();
+    case SpeechCommandKind::EndGame:
+      result.performed = target->activateEndGame();
       break;
     case SpeechCommandKind::Play:
       result.performed = target->play();

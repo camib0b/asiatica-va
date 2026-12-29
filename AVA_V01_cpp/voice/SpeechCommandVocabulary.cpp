@@ -15,12 +15,11 @@ constexpr int kMaxContextualPhrases = 100;
 
 void appendUniquePhrase(SpeechCommandVocabularySnapshot* snapshot, QSet<QString>* seenKeys,
                         const QString& rawPhrase, const QString& display, SpeechCommandKind kind,
-                        EventCatalog::EventId eventId, const QString& followUpCanonicalName) {
+                        EventCatalog::EventId eventId) {
   const QString normalized = SpeechCommandNormalizer::normalize(rawPhrase);
   if (normalized.isEmpty()) return;
   const QString key = normalized + QLatin1Char('|') + QString::number(static_cast<int>(kind)) +
-                      QLatin1Char('|') + QString::number(static_cast<int>(eventId)) + QLatin1Char('|') +
-                      followUpCanonicalName;
+                      QLatin1Char('|') + QString::number(static_cast<int>(eventId));
   if (seenKeys->contains(key)) return;
   seenKeys->insert(key);
 
@@ -29,7 +28,6 @@ void appendUniquePhrase(SpeechCommandVocabularySnapshot* snapshot, QSet<QString>
   phrase.display = display.isEmpty() ? rawPhrase.trimmed() : display;
   phrase.kind = kind;
   phrase.eventId = eventId;
-  phrase.followUpCanonicalName = followUpCanonicalName;
   snapshot->phrases.append(phrase);
 
   if (snapshot->contextualRecognizerPhrases.size() < kMaxContextualPhrases &&
@@ -46,29 +44,25 @@ void appendMainEventPhrases(SpeechCommandVocabularySnapshot* snapshot, QSet<QStr
   const QString english = EventCatalog::canonicalName(node.id);
   const QString spanish = EventCatalog::labelForId(node.id, true);
   const QString display = EventLabelResolver::labelForId(node.id, overrides);
-  appendUniquePhrase(snapshot, seenKeys, english, display, SpeechCommandKind::MainEvent, node.id,
-                     QString());
-  appendUniquePhrase(snapshot, seenKeys, spanish, display, SpeechCommandKind::MainEvent, node.id,
-                     QString());
+  appendUniquePhrase(snapshot, seenKeys, english, display, SpeechCommandKind::MainEvent, node.id);
+  appendUniquePhrase(snapshot, seenKeys, spanish, display, SpeechCommandKind::MainEvent, node.id);
   if (overrides.hasLabel(node.id)) {
     appendUniquePhrase(snapshot, seenKeys, overrides.label(node.id), display,
-                       SpeechCommandKind::MainEvent, node.id, QString());
+                       SpeechCommandKind::MainEvent, node.id);
   }
   if (node.displayLabel && node.displayLabel[0] != '\0') {
     appendUniquePhrase(snapshot, seenKeys, QString::fromUtf8(node.displayLabel), display,
-                       SpeechCommandKind::MainEvent, node.id, QString());
+                       SpeechCommandKind::MainEvent, node.id);
   }
   for (const QString& synonym : synonymsForMainEvent(node.id)) {
-    appendUniquePhrase(snapshot, seenKeys, synonym, display, SpeechCommandKind::MainEvent, node.id,
-                       QString());
+    appendUniquePhrase(snapshot, seenKeys, synonym, display, SpeechCommandKind::MainEvent, node.id);
   }
 }
 
 void appendFixedCommand(SpeechCommandVocabularySnapshot* snapshot, QSet<QString>* seenKeys,
                         const QStringList& phrases, const QString& display, SpeechCommandKind kind) {
   for (const QString& phrase : phrases) {
-    appendUniquePhrase(snapshot, seenKeys, phrase, display, kind, EventCatalog::EventId::None,
-                       QString());
+    appendUniquePhrase(snapshot, seenKeys, phrase, display, kind, EventCatalog::EventId::None);
   }
 }
 
@@ -120,41 +114,7 @@ QStringList synonymsForMainEvent(EventCatalog::EventId eventId) {
   }
 }
 
-QStringList synonymsForFollowUp(EventCatalog::EventId) {
-  // v1 does not speak follow-ups. Catalog names such as Gol and Pase collide
-  // with main events, and Back/Forward collide with seek.
-  return {};
-}
-
-QStringList playbackAndGameControlPhrases() {
-  return {
-      QStringLiteral("play"),
-      QStringLiteral("pause"),
-      QStringLiteral("reproducir"),
-      QStringLiteral("pausa"),
-      QStringLiteral("back"),
-      QStringLiteral("atras"),
-      QStringLiteral("atrás"),
-      QStringLiteral("forward"),
-      QStringLiteral("adelante"),
-      QStringLiteral("jump back"),
-      QStringLiteral("mas atras"),
-      QStringLiteral("más atrás"),
-      QStringLiteral("jump forward"),
-      QStringLiteral("mas adelante"),
-      QStringLiteral("más adelante"),
-      QStringLiteral("start game"),
-      QStringLiteral("iniciar partido"),
-      QStringLiteral("next quarter"),
-      QStringLiteral("siguiente cuarto"),
-      QStringLiteral("end game"),
-      QStringLiteral("fin del partido"),
-  };
-}
-
-SpeechCommandVocabularySnapshot buildSnapshot(const EventLabelOverrides::Table& overrides,
-                                              const QStringList& /*visibleFollowUpCanonicalNames*/,
-                                              bool /*followUpFlowOpen*/) {
+SpeechCommandVocabularySnapshot buildSnapshot(const EventLabelOverrides::Table& overrides) {
   SpeechCommandVocabularySnapshot snapshot;
   QSet<QString> seenKeys;
 
@@ -188,10 +148,12 @@ SpeechCommandVocabularySnapshot buildSnapshot(const EventLabelOverrides::Table& 
                      {QStringLiteral("start game"), QStringLiteral("iniciar partido")},
                      AppLocale::trUi("voice.action_start_game"), SpeechCommandKind::StartGame);
   appendFixedCommand(&snapshot, &seenKeys,
-                     {QStringLiteral("next quarter"), QStringLiteral("siguiente cuarto"),
-                      QStringLiteral("end game"), QStringLiteral("fin del partido"),
-                      QStringLiteral("terminar partido")},
+                     {QStringLiteral("next quarter"), QStringLiteral("siguiente cuarto")},
                      AppLocale::trUi("voice.action_next_quarter"), SpeechCommandKind::NextQuarter);
+  appendFixedCommand(&snapshot, &seenKeys,
+                     {QStringLiteral("end game"), QStringLiteral("fin del partido"),
+                      QStringLiteral("terminar partido")},
+                     AppLocale::trUi("voice.action_end_game"), SpeechCommandKind::EndGame);
 
   return snapshot;
 }

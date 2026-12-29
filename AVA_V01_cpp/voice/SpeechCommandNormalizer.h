@@ -9,7 +9,8 @@ namespace SpeechCommandNormalizer {
 QString normalize(const QString& text);
 
 /// True when \p spoken is close enough to \p phrase for a tolerant match.
-/// Short tokens (PC, PS, gol) require an exact normalized match.
+/// Single-word commands, number-bearing phrases, and short tokens require an
+/// exact normalized match.
 bool phrasesMatchTolerantly(const QString& spokenNormalized, const QString& phraseNormalized);
 
 /// Edit distance after normalization. Exposed for tests.

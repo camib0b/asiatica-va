@@ -433,6 +433,8 @@ const QHash<QString, UiTranslation>& uiTranslationTable() {
        {QStringLiteral("Start game"), QStringLiteral("Iniciar partido")}},
       {QStringLiteral("voice.action_next_quarter"),
        {QStringLiteral("Next quarter"), QStringLiteral("Siguiente cuarto")}},
+      {QStringLiteral("voice.action_end_game"),
+       {QStringLiteral("End game"), QStringLiteral("Fin del partido")}},
       {QStringLiteral("menu.export_clips"), {QStringLiteral("Export clips…"), QStringLiteral("Exportar clips…")}},
       {QStringLiteral("menu.import_xml"), {QStringLiteral("Import XML…"), QStringLiteral("Importar XML…")}},
       {QStringLiteral("menu.export_xml"),
