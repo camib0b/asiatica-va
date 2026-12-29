@@ -1054,6 +1054,34 @@ void GameControls::wireSignals() {
   }
 }
 
+namespace {
+
+bool clickButtonIfReady(QPushButton* button) {
+  if (!button || !button->isVisible() || !button->isEnabled()) {
+    return false;
+  }
+  button->click();
+  return true;
+}
+
+}  // namespace
+
+bool GameControls::activateMainEvent(EventCatalog::EventId eventId) {
+  if (!isVisible()) return false;
+  QPushButton* button = mainEventButtonsById_.value(static_cast<int>(eventId), nullptr);
+  if (buttonIsSuppressed(button)) return false;
+  if (!clickButtonIfReady(button)) return false;
+  // The click still flashes Home/Away when no side is selected, matching the
+  // keyboard. No tag is created until a side is chosen.
+  return teamSide_ != TagSession::TeamSide::Unspecified;
+}
+
+bool GameControls::activatePeriodAdvance() {
+  if (!isVisible()) return false;
+  if (displayedQuarter() == DisplayedQuarter::Ended) return false;
+  return clickButtonIfReady(periodAdvanceButton_);
+}
+
 bool GameControls::handleApplicationShortcut(QKeyEvent* event) {
   if (!event || !isVisible() || event->modifiers() != Qt::NoModifier) {
     return false;
@@ -1068,23 +1096,15 @@ bool GameControls::handleApplicationShortcut(QKeyEvent* event) {
     return true;
   }
 
-  auto clickIfReady = [](QPushButton* button) -> bool {
-    if (!button || !button->isVisible() || !button->isEnabled()) {
-      return false;
-    }
-    button->click();
-    return true;
-  };
-
   const auto mainEventButton = mainEventButtonsByKey_.constFind(event->key());
   if (mainEventButton != mainEventButtonsByKey_.cend()) {
-    return clickIfReady(mainEventButton.value());
+    return clickButtonIfReady(mainEventButton.value());
   }
 
   switch (event->key()) {
     case Qt::Key_G:
     case Qt::Key_H:
-      return clickIfReady(periodAdvanceButton_);
+      return clickButtonIfReady(periodAdvanceButton_);
     case Qt::Key_1:
     case Qt::Key_2:
     case Qt::Key_3:
@@ -1101,7 +1121,7 @@ bool GameControls::handleApplicationShortcut(QKeyEvent* event) {
       if (followUpIndex < 0 || followUpIndex >= followUpButtons_.size()) {
         return false;
       }
-      return clickIfReady(followUpButtons_.at(followUpIndex));
+      return clickButtonIfReady(followUpButtons_.at(followUpIndex));
     }
     case Qt::Key_Escape:
       if (followUpState_.isIdle()) {

@@ -36,6 +36,16 @@
 	<string>${MACOSX_BUNDLE_COPYRIGHT}</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>es</string>
+		<string>es-CL</string>
+	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>AVA uses the microphone so you can tag and control the video by voice.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>AVA uses on-device speech recognition to understand spoken tagging and playback commands. Audio stays on this Mac.</string>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
 	<key>NSPrincipalClass</key>

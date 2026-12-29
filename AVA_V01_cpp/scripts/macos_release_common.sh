@@ -951,6 +951,7 @@ ava_verify_signed_application() {
   ava_assert_entitlement "$application_bundle" "com.apple.security.cs.disable-library-validation"
   ava_assert_entitlement "$application_bundle" "com.apple.security.cs.allow-unsigned-executable-memory"
   ava_assert_entitlement "$application_bundle" "com.apple.security.cs.allow-jit"
+  ava_assert_entitlement "$application_bundle" "com.apple.security.device.audio-input"
   ava_assert_entitlement "$ffmpeg_path" "com.apple.security.cs.disable-library-validation"
   ava_assert_entitlement "$ffmpeg_path" "com.apple.security.cs.allow-unsigned-executable-memory"
   ava_assert_entitlement "$ffmpeg_path" "com.apple.security.cs.allow-jit"

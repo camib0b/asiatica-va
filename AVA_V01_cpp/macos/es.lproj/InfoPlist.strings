@@ -1,0 +1,2 @@
+NSMicrophoneUsageDescription = "AVA usa el micrófono para que puedas marcar y controlar el video con la voz.";
+NSSpeechRecognitionUsageDescription = "AVA usa el reconocimiento de voz de este Mac para entender los comandos hablados. El audio no sale de este computador.";

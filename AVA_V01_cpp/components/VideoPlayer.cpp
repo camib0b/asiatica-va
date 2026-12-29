@@ -893,6 +893,34 @@ void VideoPlayer::togglePlayPauseWithControlFlash() {
     onTogglePlayPause();
 }
 
+void VideoPlayer::seekSmallBackwardWithControlFlash() {
+    if (!mediaControlsEnabled_) return;
+    revealControls();
+    if (videoControlsBar_) videoControlsBar_->flashSeekBackButton();
+    onSeekSmallBackward();
+}
+
+void VideoPlayer::seekSmallForwardWithControlFlash() {
+    if (!mediaControlsEnabled_) return;
+    revealControls();
+    if (videoControlsBar_) videoControlsBar_->flashSeekForwardButton();
+    onSeekSmallForward();
+}
+
+void VideoPlayer::seekBigBackwardWithControlFlash() {
+    if (!mediaControlsEnabled_) return;
+    revealControls();
+    if (videoControlsBar_) videoControlsBar_->flashSeekBackButton();
+    onSeekBigBackward();
+}
+
+void VideoPlayer::seekBigForwardWithControlFlash() {
+    if (!mediaControlsEnabled_) return;
+    revealControls();
+    if (videoControlsBar_) videoControlsBar_->flashSeekForwardButton();
+    onSeekBigForward();
+}
+
 bool VideoPlayer::isPlaying() const {
     return player_ && player_->playbackState() == QMediaPlayer::PlayingState;
 }

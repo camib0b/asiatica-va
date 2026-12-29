@@ -68,9 +68,16 @@ public:
   }
 
   bool isPlaying() const;
+  /// True when a video is loaded and transport commands can run.
+  bool hasPlayableMedia() const { return mediaControlsEnabled_; }
 
   /// Play/pause with the same visual feedback as the controls bar (used when shortcuts are handled outside this widget).
   void togglePlayPauseWithControlFlash();
+  /// Same seek steps as Left / Right and Shift+Left / Shift+Right.
+  void seekSmallBackwardWithControlFlash();
+  void seekSmallForwardWithControlFlash();
+  void seekBigBackwardWithControlFlash();
+  void seekBigForwardWithControlFlash();
   /// Start / stop playback from outside with the same feedback as a controls-bar button press
   /// (used by presentation mode when hopping between clips and when a clip reaches its lag end).
   void playWithControlFlash();
