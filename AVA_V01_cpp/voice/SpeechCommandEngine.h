@@ -8,16 +8,14 @@
 #include <QString>
 #include <QStringList>
 
-/// Engine-agnostic speech input. Implementations own the microphone and the
-/// recognizer. Matching and action dispatch subscribe to the signals and never
-/// include an engine header.
+/// Engine-agnostic speech input seen by matching and dispatch.
+/// Implementations compose AudioCapture and TranscriptionEngine. Matching and
+/// action dispatch subscribe to the signals and never include an engine header.
 ///
-/// A later ElevenLabs Scribe v2 Realtime engine implements this same class:
-/// emit speechOnset with a monotonic host time when voice activity starts, then
-/// recognitionFinished with the transcript and the same utterance id. No parser
-/// or dispatcher change is required. An engine that already has PCM can keep
-/// capture inside the implementation; the interface only requires text, timing,
-/// and typed failures.
+/// A later ElevenLabs Scribe v2 Realtime engine implements TranscriptionEngine
+/// and reuses AudioCapture. Capture already emits 16 kHz mono PCM with host
+/// timestamps. Onset stays on the capture clock, so swapping the recognizer
+/// does not change tag timing.
 class SpeechCommandEngine : public QObject {
   Q_OBJECT
 

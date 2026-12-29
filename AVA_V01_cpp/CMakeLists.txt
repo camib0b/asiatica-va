@@ -99,6 +99,9 @@ qt_add_executable(AVA
   ui/StatsWindow.cpp
   ui/ReplaceVideoConfirmation.cpp
   voice/SpeechCommandEngine.cpp
+  voice/AudioCapture.cpp
+  voice/TranscriptionEngine.cpp
+  voice/ComposedSpeechCommandEngine.cpp
   voice/SpeechCommandNormalizer.cpp
   voice/SpeechCommandVocabulary.cpp
   voice/SpeechCommandMatcher.cpp
@@ -167,13 +170,15 @@ if(APPLE)
   target_sources(AVA PRIVATE
     macos/PlaybackActivity.mm
     macos/SystemPowerNotifier.mm
-    macos/AppleSpeechCommandEngine.mm
+    macos/AppleAudioCapture.mm
+    macos/AppleSpeechTranscriptionEngine.mm
     style/Motion_mac.mm
   )
   set_source_files_properties(
     macos/PlaybackActivity.mm
     macos/SystemPowerNotifier.mm
-    macos/AppleSpeechCommandEngine.mm
+    macos/AppleAudioCapture.mm
+    macos/AppleSpeechTranscriptionEngine.mm
     style/Motion_mac.mm
     PROPERTIES COMPILE_OPTIONS -fobjc-arc)
   target_link_libraries(AVA PRIVATE
@@ -391,6 +396,9 @@ qt_add_executable(AVAExportTests
   style/TextFit.cpp
   ui/ReplaceVideoConfirmation.cpp
   voice/SpeechCommandEngine.cpp
+  voice/AudioCapture.cpp
+  voice/TranscriptionEngine.cpp
+  voice/ComposedSpeechCommandEngine.cpp
   voice/SpeechCommandNormalizer.cpp
   voice/SpeechCommandVocabulary.cpp
   voice/SpeechCommandMatcher.cpp
@@ -401,6 +409,8 @@ qt_add_executable(AVAExportTests
   voice/VoiceCommandBar.cpp
   voice/UnavailableSpeechCommandEngine.cpp
   voice/FakeSpeechCommandEngine.cpp
+  voice/FakeAudioCapture.cpp
+  voice/FakeTranscriptionEngine.cpp
   voice/SpeechCommandEngineFactory.cpp
   export/ClipExporter.cpp
   export/ClipFilterGraph.cpp
@@ -444,13 +454,15 @@ if(APPLE)
   target_sources(AVAExportTests PRIVATE
     macos/PlaybackActivity.mm
     macos/SystemPowerNotifier.mm
-    macos/AppleSpeechCommandEngine.mm
+    macos/AppleAudioCapture.mm
+    macos/AppleSpeechTranscriptionEngine.mm
     style/Motion_mac.mm
   )
   set_source_files_properties(
     macos/PlaybackActivity.mm
     macos/SystemPowerNotifier.mm
-    macos/AppleSpeechCommandEngine.mm
+    macos/AppleAudioCapture.mm
+    macos/AppleSpeechTranscriptionEngine.mm
     style/Motion_mac.mm
     PROPERTIES COMPILE_OPTIONS -fobjc-arc)
   target_link_libraries(AVAExportTests PRIVATE
