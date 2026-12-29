@@ -1,0 +1,2 @@
+NSMicrophoneUsageDescription = "AVA uses the microphone so you can tag and control the video by voice.";
+NSSpeechRecognitionUsageDescription = "AVA uses on-device speech recognition to understand spoken tagging and playback commands. Audio stays on this Mac.";

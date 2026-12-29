@@ -98,6 +98,17 @@ qt_add_executable(AVA
   ui/XmlEventMappingDialog.cpp
   ui/StatsWindow.cpp
   ui/ReplaceVideoConfirmation.cpp
+  voice/SpeechCommandEngine.cpp
+  voice/SpeechCommandNormalizer.cpp
+  voice/SpeechCommandVocabulary.cpp
+  voice/SpeechCommandMatcher.cpp
+  voice/SpeechCommandDispatcher.cpp
+  voice/VoiceOnsetClock.cpp
+  voice/VoiceHostClock.cpp
+  voice/VoiceCommandController.cpp
+  voice/VoiceCommandBar.cpp
+  voice/UnavailableSpeechCommandEngine.cpp
+  voice/SpeechCommandEngineFactory.cpp
   state/EventDefaults.cpp
   state/EventCatalog.cpp
   state/EventLabelOverrides.cpp
@@ -156,17 +167,34 @@ if(APPLE)
   target_sources(AVA PRIVATE
     macos/PlaybackActivity.mm
     macos/SystemPowerNotifier.mm
+    macos/AppleSpeechCommandEngine.mm
     style/Motion_mac.mm
   )
   set_source_files_properties(
     macos/PlaybackActivity.mm
     macos/SystemPowerNotifier.mm
+    macos/AppleSpeechCommandEngine.mm
     style/Motion_mac.mm
     PROPERTIES COMPILE_OPTIONS -fobjc-arc)
   target_link_libraries(AVA PRIVATE
     "-framework Foundation"
     "-framework AppKit"
+    "-framework Speech"
+    "-framework AVFoundation"
+    "-framework AVFAudio"
   )
+  set(AVA_INFO_PLIST_STRINGS
+    macos/en.lproj/InfoPlist.strings
+    macos/es.lproj/InfoPlist.strings
+    macos/es-CL.lproj/InfoPlist.strings
+  )
+  set_source_files_properties(macos/en.lproj/InfoPlist.strings PROPERTIES
+    MACOSX_PACKAGE_LOCATION Resources/en.lproj)
+  set_source_files_properties(macos/es.lproj/InfoPlist.strings PROPERTIES
+    MACOSX_PACKAGE_LOCATION Resources/es.lproj)
+  set_source_files_properties(macos/es-CL.lproj/InfoPlist.strings PROPERTIES
+    MACOSX_PACKAGE_LOCATION Resources/es-CL.lproj)
+  target_sources(AVA PRIVATE ${AVA_INFO_PLIST_STRINGS})
   if(NOT CMAKE_OSX_DEPLOYMENT_TARGET)
     message(FATAL_ERROR "CMAKE_OSX_DEPLOYMENT_TARGET is empty.")
   endif()
@@ -223,6 +251,8 @@ target_include_directories(AVA PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/state
   ${CMAKE_CURRENT_SOURCE_DIR}/i18n
   ${CMAKE_CURRENT_SOURCE_DIR}/export
+  ${CMAKE_CURRENT_SOURCE_DIR}/voice
+  ${CMAKE_CURRENT_SOURCE_DIR}/macos
 )
 
 target_link_libraries(AVA PRIVATE
@@ -301,6 +331,7 @@ qt_add_executable(AVAExportTests
   tests/StateMachineTests.cpp
   tests/QuarterChipTests.cpp
   tests/SidePanelLayoutTests.cpp
+  tests/VoiceCommandTests.cpp
   ui/PresentationPanel.cpp
   ui/PresentationInstancesModel.cpp
   ui/PresentationSelectionBreakdown.cpp
@@ -359,6 +390,18 @@ qt_add_executable(AVAExportTests
   state/PresentationQueue.cpp
   style/TextFit.cpp
   ui/ReplaceVideoConfirmation.cpp
+  voice/SpeechCommandEngine.cpp
+  voice/SpeechCommandNormalizer.cpp
+  voice/SpeechCommandVocabulary.cpp
+  voice/SpeechCommandMatcher.cpp
+  voice/SpeechCommandDispatcher.cpp
+  voice/VoiceOnsetClock.cpp
+  voice/VoiceHostClock.cpp
+  voice/VoiceCommandController.cpp
+  voice/VoiceCommandBar.cpp
+  voice/UnavailableSpeechCommandEngine.cpp
+  voice/FakeSpeechCommandEngine.cpp
+  voice/SpeechCommandEngineFactory.cpp
   export/ClipExporter.cpp
   export/ClipFilterGraph.cpp
   export/ExportVideoEncoder.cpp
@@ -393,22 +436,29 @@ target_include_directories(AVAExportTests PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/state
   ${CMAKE_CURRENT_SOURCE_DIR}/i18n
   ${CMAKE_CURRENT_SOURCE_DIR}/export
+  ${CMAKE_CURRENT_SOURCE_DIR}/voice
+  ${CMAKE_CURRENT_SOURCE_DIR}/macos
 )
 
 if(APPLE)
   target_sources(AVAExportTests PRIVATE
     macos/PlaybackActivity.mm
     macos/SystemPowerNotifier.mm
+    macos/AppleSpeechCommandEngine.mm
     style/Motion_mac.mm
   )
   set_source_files_properties(
     macos/PlaybackActivity.mm
     macos/SystemPowerNotifier.mm
+    macos/AppleSpeechCommandEngine.mm
     style/Motion_mac.mm
     PROPERTIES COMPILE_OPTIONS -fobjc-arc)
   target_link_libraries(AVAExportTests PRIVATE
     "-framework Foundation"
     "-framework AppKit"
+    "-framework Speech"
+    "-framework AVFoundation"
+    "-framework AVFAudio"
   )
 endif()
 
